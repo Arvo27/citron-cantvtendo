@@ -1,0 +1,172 @@
+// Package types implements all the types used by the Matchmaking protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// CreateMatchmakeSessionParam is a type within the Matchmaking protocol
+type CreateMatchmakeSessionParam struct {
+	types.Structure
+	SourceMatchmakeSession       MatchmakeSession
+	AdditionalParticipants       types.List[types.PID]
+	GIDForParticipationCheck     types.UInt32
+	CreateMatchmakeSessionOption types.UInt32
+	JoinMessage                  types.String
+	ParticipationCount           types.UInt16
+}
+
+// WriteTo writes the CreateMatchmakeSessionParam to the given writable
+func (cmsp CreateMatchmakeSessionParam) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	cmsp.SourceMatchmakeSession.WriteTo(contentWritable)
+	cmsp.AdditionalParticipants.WriteTo(contentWritable)
+	cmsp.GIDForParticipationCheck.WriteTo(contentWritable)
+	cmsp.CreateMatchmakeSessionOption.WriteTo(contentWritable)
+	cmsp.JoinMessage.WriteTo(contentWritable)
+	cmsp.ParticipationCount.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	cmsp.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the CreateMatchmakeSessionParam from the given readable
+func (cmsp *CreateMatchmakeSessionParam) ExtractFrom(readable types.Readable) error {
+	if err := cmsp.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract CreateMatchmakeSessionParam header. %s", err.Error())
+	}
+
+	if err := cmsp.SourceMatchmakeSession.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract CreateMatchmakeSessionParam.SourceMatchmakeSession. %s", err.Error())
+	}
+
+	if err := cmsp.AdditionalParticipants.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract CreateMatchmakeSessionParam.AdditionalParticipants. %s", err.Error())
+	}
+
+	if err := cmsp.GIDForParticipationCheck.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract CreateMatchmakeSessionParam.GIDForParticipationCheck. %s", err.Error())
+	}
+
+	if err := cmsp.CreateMatchmakeSessionOption.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract CreateMatchmakeSessionParam.CreateMatchmakeSessionOption. %s", err.Error())
+	}
+
+	if err := cmsp.JoinMessage.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract CreateMatchmakeSessionParam.JoinMessage. %s", err.Error())
+	}
+
+	if err := cmsp.ParticipationCount.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract CreateMatchmakeSessionParam.ParticipationCount. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of CreateMatchmakeSessionParam
+func (cmsp CreateMatchmakeSessionParam) Copy() types.RVType {
+	copied := NewCreateMatchmakeSessionParam()
+
+	copied.StructureVersion = cmsp.StructureVersion
+	copied.SourceMatchmakeSession = cmsp.SourceMatchmakeSession.Copy().(MatchmakeSession)
+	copied.AdditionalParticipants = cmsp.AdditionalParticipants.Copy().(types.List[types.PID])
+	copied.GIDForParticipationCheck = cmsp.GIDForParticipationCheck.Copy().(types.UInt32)
+	copied.CreateMatchmakeSessionOption = cmsp.CreateMatchmakeSessionOption.Copy().(types.UInt32)
+	copied.JoinMessage = cmsp.JoinMessage.Copy().(types.String)
+	copied.ParticipationCount = cmsp.ParticipationCount.Copy().(types.UInt16)
+
+	return copied
+}
+
+// Equals checks if the given CreateMatchmakeSessionParam contains the same data as the current CreateMatchmakeSessionParam
+func (cmsp CreateMatchmakeSessionParam) Equals(o types.RVType) bool {
+	if _, ok := o.(CreateMatchmakeSessionParam); !ok {
+		return false
+	}
+
+	other := o.(CreateMatchmakeSessionParam)
+
+	if cmsp.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !cmsp.SourceMatchmakeSession.Equals(other.SourceMatchmakeSession) {
+		return false
+	}
+
+	if !cmsp.AdditionalParticipants.Equals(other.AdditionalParticipants) {
+		return false
+	}
+
+	if !cmsp.GIDForParticipationCheck.Equals(other.GIDForParticipationCheck) {
+		return false
+	}
+
+	if !cmsp.CreateMatchmakeSessionOption.Equals(other.CreateMatchmakeSessionOption) {
+		return false
+	}
+
+	if !cmsp.JoinMessage.Equals(other.JoinMessage) {
+		return false
+	}
+
+	return cmsp.ParticipationCount.Equals(other.ParticipationCount)
+}
+
+// CopyRef copies the current value of the CreateMatchmakeSessionParam
+// and returns a pointer to the new copy
+func (cmsp CreateMatchmakeSessionParam) CopyRef() types.RVTypePtr {
+	copied := cmsp.Copy().(CreateMatchmakeSessionParam)
+	return &copied
+}
+
+// Deref takes a pointer to the CreateMatchmakeSessionParam
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (cmsp *CreateMatchmakeSessionParam) Deref() types.RVType {
+	return *cmsp
+}
+
+// String returns the string representation of the CreateMatchmakeSessionParam
+func (cmsp CreateMatchmakeSessionParam) String() string {
+	return cmsp.FormatToString(0)
+}
+
+// FormatToString pretty-prints the CreateMatchmakeSessionParam using the provided indentation level
+func (cmsp CreateMatchmakeSessionParam) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("CreateMatchmakeSessionParam{\n")
+	fmt.Fprintf(&b, "%sSourceMatchmakeSession: %s,\n", indentationValues, cmsp.SourceMatchmakeSession.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sAdditionalParticipants: %s,\n", indentationValues, cmsp.AdditionalParticipants)
+	fmt.Fprintf(&b, "%sGIDForParticipationCheck: %s,\n", indentationValues, cmsp.GIDForParticipationCheck)
+	fmt.Fprintf(&b, "%sCreateMatchmakeSessionOption: %s,\n", indentationValues, cmsp.CreateMatchmakeSessionOption)
+	fmt.Fprintf(&b, "%sJoinMessage: %s,\n", indentationValues, cmsp.JoinMessage)
+	fmt.Fprintf(&b, "%sParticipationCount: %s,\n", indentationValues, cmsp.ParticipationCount)
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewCreateMatchmakeSessionParam returns a new CreateMatchmakeSessionParam
+func NewCreateMatchmakeSessionParam() CreateMatchmakeSessionParam {
+	return CreateMatchmakeSessionParam{
+		SourceMatchmakeSession:       NewMatchmakeSession(),
+		AdditionalParticipants:       types.NewList[types.PID](),
+		GIDForParticipationCheck:     types.NewUInt32(0),
+		CreateMatchmakeSessionOption: types.NewUInt32(0),
+		JoinMessage:                  types.NewString(""),
+		ParticipationCount:           types.NewUInt16(0),
+	}
+
+}

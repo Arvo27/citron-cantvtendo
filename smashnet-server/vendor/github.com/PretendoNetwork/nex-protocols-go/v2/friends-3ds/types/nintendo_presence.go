@@ -1,0 +1,249 @@
+// Package types implements all the types used by the Friends3DS protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+	"github.com/PretendoNetwork/nex-protocols-go/v2/friends-3ds/constants"
+)
+
+// NintendoPresence is a type within the Friends3DS protocol
+type NintendoPresence struct {
+	types.Structure
+	types.Data
+	ChangedFlags      constants.PresenceChangedFlag
+	GameKey           GameKey
+	Message           types.String
+	JoinAvailableFlag types.UInt32
+	MatchmakeType     types.UInt8
+	JoinGameID        types.UInt32
+	JoinGameMode      types.UInt32
+	OwnerPID          types.PID
+	JoinGroupID       types.UInt32
+	ApplicationArg    types.Buffer
+}
+
+// ObjectID returns the object identifier of the type
+func (np NintendoPresence) ObjectID() types.RVType {
+	return np.DataObjectID()
+}
+
+// DataObjectID returns the object identifier of the type embedding Data
+func (np NintendoPresence) DataObjectID() types.RVType {
+	return types.NewString("NintendoPresence")
+}
+
+// WriteTo writes the NintendoPresence to the given writable
+func (np NintendoPresence) WriteTo(writable types.Writable) {
+	np.Data.WriteTo(writable)
+
+	contentWritable := writable.CopyNew()
+
+	np.ChangedFlags.WriteTo(contentWritable)
+	np.GameKey.WriteTo(contentWritable)
+	np.Message.WriteTo(contentWritable)
+	np.JoinAvailableFlag.WriteTo(contentWritable)
+	np.MatchmakeType.WriteTo(contentWritable)
+	np.JoinGameID.WriteTo(contentWritable)
+	np.JoinGameMode.WriteTo(contentWritable)
+	np.OwnerPID.WriteTo(contentWritable)
+	np.JoinGroupID.WriteTo(contentWritable)
+	np.ApplicationArg.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	np.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the NintendoPresence from the given readable
+func (np *NintendoPresence) ExtractFrom(readable types.Readable) error {
+	if err := np.Data.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.Data. %s", err.Error())
+	}
+
+	if err := np.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence header. %s", err.Error())
+	}
+
+	if err := np.ChangedFlags.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.ChangedFlags. %s", err.Error())
+	}
+
+	if err := np.GameKey.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.GameKey. %s", err.Error())
+	}
+
+	if err := np.Message.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.Message. %s", err.Error())
+	}
+
+	if err := np.JoinAvailableFlag.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.JoinAvailableFlag. %s", err.Error())
+	}
+
+	if err := np.MatchmakeType.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.MatchmakeType. %s", err.Error())
+	}
+
+	if err := np.JoinGameID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.JoinGameID. %s", err.Error())
+	}
+
+	if err := np.JoinGameMode.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.JoinGameMode. %s", err.Error())
+	}
+
+	if err := np.OwnerPID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.OwnerPID. %s", err.Error())
+	}
+
+	if err := np.JoinGroupID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.JoinGroupID. %s", err.Error())
+	}
+
+	if err := np.ApplicationArg.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoPresence.ApplicationArg. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of NintendoPresence
+func (np NintendoPresence) Copy() types.RVType {
+	copied := NewNintendoPresence()
+
+	copied.StructureVersion = np.StructureVersion
+	copied.Data = np.Data.Copy().(types.Data)
+	copied.ChangedFlags = np.ChangedFlags
+	copied.GameKey = np.GameKey.Copy().(GameKey)
+	copied.Message = np.Message.Copy().(types.String)
+	copied.JoinAvailableFlag = np.JoinAvailableFlag.Copy().(types.UInt32)
+	copied.MatchmakeType = np.MatchmakeType.Copy().(types.UInt8)
+	copied.JoinGameID = np.JoinGameID.Copy().(types.UInt32)
+	copied.JoinGameMode = np.JoinGameMode.Copy().(types.UInt32)
+	copied.OwnerPID = np.OwnerPID.Copy().(types.PID)
+	copied.JoinGroupID = np.JoinGroupID.Copy().(types.UInt32)
+	copied.ApplicationArg = np.ApplicationArg.Copy().(types.Buffer)
+
+	return copied
+}
+
+// Equals checks if the given NintendoPresence contains the same data as the current NintendoPresence
+func (np NintendoPresence) Equals(o types.RVType) bool {
+	if _, ok := o.(NintendoPresence); !ok {
+		return false
+	}
+
+	other := o.(NintendoPresence)
+
+	if np.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !np.Data.Equals(other.Data) {
+		return false
+	}
+
+	if np.ChangedFlags != other.ChangedFlags {
+		return false
+	}
+
+	if !np.GameKey.Equals(other.GameKey) {
+		return false
+	}
+
+	if !np.Message.Equals(other.Message) {
+		return false
+	}
+
+	if !np.JoinAvailableFlag.Equals(other.JoinAvailableFlag) {
+		return false
+	}
+
+	if !np.MatchmakeType.Equals(other.MatchmakeType) {
+		return false
+	}
+
+	if !np.JoinGameID.Equals(other.JoinGameID) {
+		return false
+	}
+
+	if !np.JoinGameMode.Equals(other.JoinGameMode) {
+		return false
+	}
+
+	if !np.OwnerPID.Equals(other.OwnerPID) {
+		return false
+	}
+
+	if !np.JoinGroupID.Equals(other.JoinGroupID) {
+		return false
+	}
+
+	return np.ApplicationArg.Equals(other.ApplicationArg)
+}
+
+// CopyRef copies the current value of the NintendoPresence
+// and returns a pointer to the new copy
+func (np NintendoPresence) CopyRef() types.RVTypePtr {
+	copied := np.Copy().(NintendoPresence)
+	return &copied
+}
+
+// Deref takes a pointer to the NintendoPresence
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (np *NintendoPresence) Deref() types.RVType {
+	return *np
+}
+
+// String returns the string representation of the NintendoPresence
+func (np NintendoPresence) String() string {
+	return np.FormatToString(0)
+}
+
+// FormatToString pretty-prints the NintendoPresence using the provided indentation level
+func (np NintendoPresence) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("NintendoPresence{\n")
+	fmt.Fprintf(&b, "%sData (parent): %s,\n", indentationValues, np.Data.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sChangedFlags: %d,\n", indentationValues, np.ChangedFlags)
+	fmt.Fprintf(&b, "%sGameKey: %s,\n", indentationValues, np.GameKey.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sMessage: %s,\n", indentationValues, np.Message)
+	fmt.Fprintf(&b, "%sJoinAvailableFlag: %s,\n", indentationValues, np.JoinAvailableFlag)
+	fmt.Fprintf(&b, "%sMatchmakeType: %s,\n", indentationValues, np.MatchmakeType)
+	fmt.Fprintf(&b, "%sJoinGameID: %s,\n", indentationValues, np.JoinGameID)
+	fmt.Fprintf(&b, "%sJoinGameMode: %s,\n", indentationValues, np.JoinGameMode)
+	fmt.Fprintf(&b, "%sOwnerPID: %s,\n", indentationValues, np.OwnerPID.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sJoinGroupID: %s,\n", indentationValues, np.JoinGroupID)
+	fmt.Fprintf(&b, "%sApplicationArg: %s,\n", indentationValues, np.ApplicationArg)
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewNintendoPresence returns a new NintendoPresence
+func NewNintendoPresence() NintendoPresence {
+	return NintendoPresence{
+		Data:              types.NewData(),
+		ChangedFlags:      constants.PresenceChangedFlagNone,
+		GameKey:           NewGameKey(),
+		Message:           types.NewString(""),
+		JoinAvailableFlag: types.NewUInt32(0),
+		MatchmakeType:     types.NewUInt8(0),
+		JoinGameID:        types.NewUInt32(0),
+		JoinGameMode:      types.NewUInt32(0),
+		OwnerPID:          types.NewPID(0),
+		JoinGroupID:       types.NewUInt32(0),
+		ApplicationArg:    types.NewBuffer(nil),
+	}
+
+}

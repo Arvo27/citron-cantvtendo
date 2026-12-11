@@ -1,0 +1,211 @@
+// Package types implements all the types used by the AccountManagement protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// AccountData is a type within the AccountManagement protocol
+type AccountData struct {
+	types.Structure
+	PID                types.PID
+	StrName            types.String
+	UIGroups           types.UInt32
+	StrEmail           types.String
+	DTCreationDate     types.DateTime
+	DTEffectiveDate    types.DateTime
+	StrNotEffectiveMsg types.String
+	DTExpiryDate       types.DateTime
+	StrExpiredMsg      types.String
+}
+
+// WriteTo writes the AccountData to the given writable
+func (ad AccountData) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	ad.PID.WriteTo(contentWritable)
+	ad.StrName.WriteTo(contentWritable)
+	ad.UIGroups.WriteTo(contentWritable)
+	ad.StrEmail.WriteTo(contentWritable)
+	ad.DTCreationDate.WriteTo(contentWritable)
+	ad.DTEffectiveDate.WriteTo(contentWritable)
+	ad.StrNotEffectiveMsg.WriteTo(contentWritable)
+	ad.DTExpiryDate.WriteTo(contentWritable)
+	ad.StrExpiredMsg.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	ad.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the AccountData from the given readable
+func (ad *AccountData) ExtractFrom(readable types.Readable) error {
+	if err := ad.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData header. %s", err.Error())
+	}
+
+	if err := ad.PID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData.PID. %s", err.Error())
+	}
+
+	if err := ad.StrName.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData.StrName. %s", err.Error())
+	}
+
+	if err := ad.UIGroups.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData.UIGroups. %s", err.Error())
+	}
+
+	if err := ad.StrEmail.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData.StrEmail. %s", err.Error())
+	}
+
+	if err := ad.DTCreationDate.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData.DTCreationDate. %s", err.Error())
+	}
+
+	if err := ad.DTEffectiveDate.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData.DTEffectiveDate. %s", err.Error())
+	}
+
+	if err := ad.StrNotEffectiveMsg.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData.StrNotEffectiveMsg. %s", err.Error())
+	}
+
+	if err := ad.DTExpiryDate.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData.DTExpiryDate. %s", err.Error())
+	}
+
+	if err := ad.StrExpiredMsg.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract AccountData.StrExpiredMsg. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of AccountData
+func (ad AccountData) Copy() types.RVType {
+	copied := NewAccountData()
+
+	copied.StructureVersion = ad.StructureVersion
+	copied.PID = ad.PID.Copy().(types.PID)
+	copied.StrName = ad.StrName.Copy().(types.String)
+	copied.UIGroups = ad.UIGroups.Copy().(types.UInt32)
+	copied.StrEmail = ad.StrEmail.Copy().(types.String)
+	copied.DTCreationDate = ad.DTCreationDate.Copy().(types.DateTime)
+	copied.DTEffectiveDate = ad.DTEffectiveDate.Copy().(types.DateTime)
+	copied.StrNotEffectiveMsg = ad.StrNotEffectiveMsg.Copy().(types.String)
+	copied.DTExpiryDate = ad.DTExpiryDate.Copy().(types.DateTime)
+	copied.StrExpiredMsg = ad.StrExpiredMsg.Copy().(types.String)
+
+	return copied
+}
+
+// Equals checks if the given AccountData contains the same data as the current AccountData
+func (ad AccountData) Equals(o types.RVType) bool {
+	if _, ok := o.(AccountData); !ok {
+		return false
+	}
+
+	other := o.(AccountData)
+
+	if ad.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !ad.PID.Equals(other.PID) {
+		return false
+	}
+
+	if !ad.StrName.Equals(other.StrName) {
+		return false
+	}
+
+	if !ad.UIGroups.Equals(other.UIGroups) {
+		return false
+	}
+
+	if !ad.StrEmail.Equals(other.StrEmail) {
+		return false
+	}
+
+	if !ad.DTCreationDate.Equals(other.DTCreationDate) {
+		return false
+	}
+
+	if !ad.DTEffectiveDate.Equals(other.DTEffectiveDate) {
+		return false
+	}
+
+	if !ad.StrNotEffectiveMsg.Equals(other.StrNotEffectiveMsg) {
+		return false
+	}
+
+	if !ad.DTExpiryDate.Equals(other.DTExpiryDate) {
+		return false
+	}
+
+	return ad.StrExpiredMsg.Equals(other.StrExpiredMsg)
+}
+
+// CopyRef copies the current value of the AccountData
+// and returns a pointer to the new copy
+func (ad AccountData) CopyRef() types.RVTypePtr {
+	copied := ad.Copy().(AccountData)
+	return &copied
+}
+
+// Deref takes a pointer to the AccountData
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (ad *AccountData) Deref() types.RVType {
+	return *ad
+}
+
+// String returns the string representation of the AccountData
+func (ad AccountData) String() string {
+	return ad.FormatToString(0)
+}
+
+// FormatToString pretty-prints the AccountData using the provided indentation level
+func (ad AccountData) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("AccountData{\n")
+	fmt.Fprintf(&b, "%sPID: %s,\n", indentationValues, ad.PID.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sStrName: %s,\n", indentationValues, ad.StrName)
+	fmt.Fprintf(&b, "%sUIGroups: %s,\n", indentationValues, ad.UIGroups)
+	fmt.Fprintf(&b, "%sStrEmail: %s,\n", indentationValues, ad.StrEmail)
+	fmt.Fprintf(&b, "%sDTCreationDate: %s,\n", indentationValues, ad.DTCreationDate.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sDTEffectiveDate: %s,\n", indentationValues, ad.DTEffectiveDate.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sStrNotEffectiveMsg: %s,\n", indentationValues, ad.StrNotEffectiveMsg)
+	fmt.Fprintf(&b, "%sDTExpiryDate: %s,\n", indentationValues, ad.DTExpiryDate.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sStrExpiredMsg: %s,\n", indentationValues, ad.StrExpiredMsg)
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewAccountData returns a new AccountData
+func NewAccountData() AccountData {
+	return AccountData{
+		PID:                types.NewPID(0),
+		StrName:            types.NewString(""),
+		UIGroups:           types.NewUInt32(0),
+		StrEmail:           types.NewString(""),
+		DTCreationDate:     types.NewDateTime(0),
+		DTEffectiveDate:    types.NewDateTime(0),
+		StrNotEffectiveMsg: types.NewString(""),
+		DTExpiryDate:       types.NewDateTime(0),
+		StrExpiredMsg:      types.NewString(""),
+	}
+
+}

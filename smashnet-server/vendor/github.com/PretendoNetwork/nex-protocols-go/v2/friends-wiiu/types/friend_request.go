@@ -1,0 +1,157 @@
+// Package types implements all the types used by the FriendsWiiU protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// FriendRequest is a type within the FriendsWiiU protocol
+type FriendRequest struct {
+	types.Structure
+	types.Data
+	PrincipalInfo PrincipalBasicInfo
+	Message       FriendRequestMessage
+	SentOn        types.DateTime
+}
+
+// ObjectID returns the object identifier of the type
+func (fr FriendRequest) ObjectID() types.RVType {
+	return fr.DataObjectID()
+}
+
+// DataObjectID returns the object identifier of the type embedding Data
+func (fr FriendRequest) DataObjectID() types.RVType {
+	return types.NewString("FriendRequest")
+}
+
+// WriteTo writes the FriendRequest to the given writable
+func (fr FriendRequest) WriteTo(writable types.Writable) {
+	fr.Data.WriteTo(writable)
+
+	contentWritable := writable.CopyNew()
+
+	fr.PrincipalInfo.WriteTo(contentWritable)
+	fr.Message.WriteTo(contentWritable)
+	fr.SentOn.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	fr.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the FriendRequest from the given readable
+func (fr *FriendRequest) ExtractFrom(readable types.Readable) error {
+	if err := fr.Data.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequest.Data. %s", err.Error())
+	}
+
+	if err := fr.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequest header. %s", err.Error())
+	}
+
+	if err := fr.PrincipalInfo.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequest.PrincipalInfo. %s", err.Error())
+	}
+
+	if err := fr.Message.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequest.Message. %s", err.Error())
+	}
+
+	if err := fr.SentOn.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequest.SentOn. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of FriendRequest
+func (fr FriendRequest) Copy() types.RVType {
+	copied := NewFriendRequest()
+
+	copied.StructureVersion = fr.StructureVersion
+	copied.Data = fr.Data.Copy().(types.Data)
+	copied.PrincipalInfo = fr.PrincipalInfo.Copy().(PrincipalBasicInfo)
+	copied.Message = fr.Message.Copy().(FriendRequestMessage)
+	copied.SentOn = fr.SentOn.Copy().(types.DateTime)
+
+	return copied
+}
+
+// Equals checks if the given FriendRequest contains the same data as the current FriendRequest
+func (fr FriendRequest) Equals(o types.RVType) bool {
+	if _, ok := o.(FriendRequest); !ok {
+		return false
+	}
+
+	other := o.(FriendRequest)
+
+	if fr.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !fr.Data.Equals(other.Data) {
+		return false
+	}
+
+	if !fr.PrincipalInfo.Equals(other.PrincipalInfo) {
+		return false
+	}
+
+	if !fr.Message.Equals(other.Message) {
+		return false
+	}
+
+	return fr.SentOn.Equals(other.SentOn)
+}
+
+// CopyRef copies the current value of the FriendRequest
+// and returns a pointer to the new copy
+func (fr FriendRequest) CopyRef() types.RVTypePtr {
+	copied := fr.Copy().(FriendRequest)
+	return &copied
+}
+
+// Deref takes a pointer to the FriendRequest
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (fr *FriendRequest) Deref() types.RVType {
+	return *fr
+}
+
+// String returns the string representation of the FriendRequest
+func (fr FriendRequest) String() string {
+	return fr.FormatToString(0)
+}
+
+// FormatToString pretty-prints the FriendRequest using the provided indentation level
+func (fr FriendRequest) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("FriendRequest{\n")
+	fmt.Fprintf(&b, "%sData (parent): %s,\n", indentationValues, fr.Data.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sPrincipalInfo: %s,\n", indentationValues, fr.PrincipalInfo.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sMessage: %s,\n", indentationValues, fr.Message.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sSentOn: %s,\n", indentationValues, fr.SentOn.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewFriendRequest returns a new FriendRequest
+func NewFriendRequest() FriendRequest {
+	return FriendRequest{
+		Data:          types.NewData(),
+		PrincipalInfo: NewPrincipalBasicInfo(),
+		Message:       NewFriendRequestMessage(),
+		SentOn:        types.NewDateTime(0),
+	}
+
+}

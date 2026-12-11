@@ -1,0 +1,160 @@
+// Package types implements all the types used by the FriendsWiiU protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// PrincipalBasicInfo is a type within the FriendsWiiU protocol
+type PrincipalBasicInfo struct {
+	types.Structure
+	types.Data
+	PID     types.PID
+	NNID    types.String
+	Mii     MiiV2
+	Unknown types.UInt8
+}
+
+// WriteTo writes the PrincipalBasicInfo to the given writable
+func (pbi PrincipalBasicInfo) WriteTo(writable types.Writable) {
+	pbi.Data.WriteTo(writable)
+
+	contentWritable := writable.CopyNew()
+
+	pbi.PID.WriteTo(contentWritable)
+	pbi.NNID.WriteTo(contentWritable)
+	pbi.Mii.WriteTo(contentWritable)
+	pbi.Unknown.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	pbi.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the PrincipalBasicInfo from the given readable
+func (pbi *PrincipalBasicInfo) ExtractFrom(readable types.Readable) error {
+	if err := pbi.Data.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PrincipalBasicInfo.Data. %s", err.Error())
+	}
+
+	if err := pbi.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PrincipalBasicInfo header. %s", err.Error())
+	}
+
+	if err := pbi.PID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PrincipalBasicInfo.PID. %s", err.Error())
+	}
+
+	if err := pbi.NNID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PrincipalBasicInfo.NNID. %s", err.Error())
+	}
+
+	if err := pbi.Mii.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PrincipalBasicInfo.Mii. %s", err.Error())
+	}
+
+	if err := pbi.Unknown.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PrincipalBasicInfo.Unknown. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of PrincipalBasicInfo
+func (pbi PrincipalBasicInfo) Copy() types.RVType {
+	copied := NewPrincipalBasicInfo()
+
+	copied.StructureVersion = pbi.StructureVersion
+	copied.Data = pbi.Data.Copy().(types.Data)
+	copied.PID = pbi.PID.Copy().(types.PID)
+	copied.NNID = pbi.NNID.Copy().(types.String)
+	copied.Mii = pbi.Mii.Copy().(MiiV2)
+	copied.Unknown = pbi.Unknown.Copy().(types.UInt8)
+
+	return copied
+}
+
+// Equals checks if the given PrincipalBasicInfo contains the same data as the current PrincipalBasicInfo
+func (pbi PrincipalBasicInfo) Equals(o types.RVType) bool {
+	if _, ok := o.(PrincipalBasicInfo); !ok {
+		return false
+	}
+
+	other := o.(PrincipalBasicInfo)
+
+	if pbi.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !pbi.Data.Equals(other.Data) {
+		return false
+	}
+
+	if !pbi.PID.Equals(other.PID) {
+		return false
+	}
+
+	if !pbi.NNID.Equals(other.NNID) {
+		return false
+	}
+
+	if !pbi.Mii.Equals(other.Mii) {
+		return false
+	}
+
+	return pbi.Unknown.Equals(other.Unknown)
+}
+
+// CopyRef copies the current value of the PrincipalBasicInfo
+// and returns a pointer to the new copy
+func (pbi PrincipalBasicInfo) CopyRef() types.RVTypePtr {
+	copied := pbi.Copy().(PrincipalBasicInfo)
+	return &copied
+}
+
+// Deref takes a pointer to the PrincipalBasicInfo
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (pbi *PrincipalBasicInfo) Deref() types.RVType {
+	return *pbi
+}
+
+// String returns the string representation of the PrincipalBasicInfo
+func (pbi PrincipalBasicInfo) String() string {
+	return pbi.FormatToString(0)
+}
+
+// FormatToString pretty-prints the PrincipalBasicInfo using the provided indentation level
+func (pbi PrincipalBasicInfo) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("PrincipalBasicInfo{\n")
+	fmt.Fprintf(&b, "%sData (parent): %s,\n", indentationValues, pbi.Data.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sPID: %s,\n", indentationValues, pbi.PID.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sNNID: %s,\n", indentationValues, pbi.NNID)
+	fmt.Fprintf(&b, "%sMii: %s,\n", indentationValues, pbi.Mii.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sUnknown: %s,\n", indentationValues, pbi.Unknown)
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewPrincipalBasicInfo returns a new PrincipalBasicInfo
+func NewPrincipalBasicInfo() PrincipalBasicInfo {
+	return PrincipalBasicInfo{
+		Data:    types.NewData(),
+		PID:     types.NewPID(0),
+		NNID:    types.NewString(""),
+		Mii:     NewMiiV2(),
+		Unknown: types.NewUInt8(0),
+	}
+
+}

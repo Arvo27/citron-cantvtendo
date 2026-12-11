@@ -1,0 +1,133 @@
+// Package types implements all the types used by the Matchmaking protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// GatheringStats is a type within the Matchmaking protocol
+type GatheringStats struct {
+	types.Structure
+	PIDParticipant types.PID
+	UIFlags        types.UInt32
+	LstValues      types.List[types.Float]
+}
+
+// WriteTo writes the GatheringStats to the given writable
+func (gs GatheringStats) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	gs.PIDParticipant.WriteTo(contentWritable)
+	gs.UIFlags.WriteTo(contentWritable)
+	gs.LstValues.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	gs.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the GatheringStats from the given readable
+func (gs *GatheringStats) ExtractFrom(readable types.Readable) error {
+	if err := gs.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract GatheringStats header. %s", err.Error())
+	}
+
+	if err := gs.PIDParticipant.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract GatheringStats.PIDParticipant. %s", err.Error())
+	}
+
+	if err := gs.UIFlags.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract GatheringStats.UIFlags. %s", err.Error())
+	}
+
+	if err := gs.LstValues.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract GatheringStats.LstValues. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of GatheringStats
+func (gs GatheringStats) Copy() types.RVType {
+	copied := NewGatheringStats()
+
+	copied.StructureVersion = gs.StructureVersion
+	copied.PIDParticipant = gs.PIDParticipant.Copy().(types.PID)
+	copied.UIFlags = gs.UIFlags.Copy().(types.UInt32)
+	copied.LstValues = gs.LstValues.Copy().(types.List[types.Float])
+
+	return copied
+}
+
+// Equals checks if the given GatheringStats contains the same data as the current GatheringStats
+func (gs GatheringStats) Equals(o types.RVType) bool {
+	if _, ok := o.(GatheringStats); !ok {
+		return false
+	}
+
+	other := o.(GatheringStats)
+
+	if gs.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !gs.PIDParticipant.Equals(other.PIDParticipant) {
+		return false
+	}
+
+	if !gs.UIFlags.Equals(other.UIFlags) {
+		return false
+	}
+
+	return gs.LstValues.Equals(other.LstValues)
+}
+
+// CopyRef copies the current value of the GatheringStats
+// and returns a pointer to the new copy
+func (gs GatheringStats) CopyRef() types.RVTypePtr {
+	copied := gs.Copy().(GatheringStats)
+	return &copied
+}
+
+// Deref takes a pointer to the GatheringStats
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (gs *GatheringStats) Deref() types.RVType {
+	return *gs
+}
+
+// String returns the string representation of the GatheringStats
+func (gs GatheringStats) String() string {
+	return gs.FormatToString(0)
+}
+
+// FormatToString pretty-prints the GatheringStats using the provided indentation level
+func (gs GatheringStats) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("GatheringStats{\n")
+	fmt.Fprintf(&b, "%sPIDParticipant: %s,\n", indentationValues, gs.PIDParticipant.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sUIFlags: %s,\n", indentationValues, gs.UIFlags)
+	fmt.Fprintf(&b, "%sLstValues: %s,\n", indentationValues, gs.LstValues)
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewGatheringStats returns a new GatheringStats
+func NewGatheringStats() GatheringStats {
+	return GatheringStats{
+		PIDParticipant: types.NewPID(0),
+		UIFlags:        types.NewUInt32(0),
+		LstValues:      types.NewList[types.Float](),
+	}
+
+}

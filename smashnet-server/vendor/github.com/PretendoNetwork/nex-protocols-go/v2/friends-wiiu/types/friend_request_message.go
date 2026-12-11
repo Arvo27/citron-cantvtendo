@@ -1,0 +1,225 @@
+// Package types implements all the types used by the FriendsWiiU protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// FriendRequestMessage is a type within the FriendsWiiU protocol
+type FriendRequestMessage struct {
+	types.Structure
+	types.Data
+	FriendRequestID types.UInt64
+	Received        types.Bool
+	Unknown2        types.UInt8
+	Message         types.String
+	Unknown3        types.UInt8
+	Unknown4        types.String
+	GameKey         GameKey
+	Unknown5        types.DateTime
+	ExpiresOn       types.DateTime
+}
+
+// WriteTo writes the FriendRequestMessage to the given writable
+func (frm FriendRequestMessage) WriteTo(writable types.Writable) {
+	frm.Data.WriteTo(writable)
+
+	contentWritable := writable.CopyNew()
+
+	frm.FriendRequestID.WriteTo(contentWritable)
+	frm.Received.WriteTo(contentWritable)
+	frm.Unknown2.WriteTo(contentWritable)
+	frm.Message.WriteTo(contentWritable)
+	frm.Unknown3.WriteTo(contentWritable)
+	frm.Unknown4.WriteTo(contentWritable)
+	frm.GameKey.WriteTo(contentWritable)
+	frm.Unknown5.WriteTo(contentWritable)
+	frm.ExpiresOn.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	frm.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the FriendRequestMessage from the given readable
+func (frm *FriendRequestMessage) ExtractFrom(readable types.Readable) error {
+	if err := frm.Data.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.Data. %s", err.Error())
+	}
+
+	if err := frm.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage header. %s", err.Error())
+	}
+
+	if err := frm.FriendRequestID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.FriendRequestID. %s", err.Error())
+	}
+
+	if err := frm.Received.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.Received. %s", err.Error())
+	}
+
+	if err := frm.Unknown2.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.Unknown2. %s", err.Error())
+	}
+
+	if err := frm.Message.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.Message. %s", err.Error())
+	}
+
+	if err := frm.Unknown3.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.Unknown3. %s", err.Error())
+	}
+
+	if err := frm.Unknown4.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.Unknown4. %s", err.Error())
+	}
+
+	if err := frm.GameKey.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.GameKey. %s", err.Error())
+	}
+
+	if err := frm.Unknown5.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.Unknown5. %s", err.Error())
+	}
+
+	if err := frm.ExpiresOn.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendRequestMessage.ExpiresOn. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of FriendRequestMessage
+func (frm FriendRequestMessage) Copy() types.RVType {
+	copied := NewFriendRequestMessage()
+
+	copied.StructureVersion = frm.StructureVersion
+	copied.Data = frm.Data.Copy().(types.Data)
+	copied.FriendRequestID = frm.FriendRequestID.Copy().(types.UInt64)
+	copied.Received = frm.Received.Copy().(types.Bool)
+	copied.Unknown2 = frm.Unknown2.Copy().(types.UInt8)
+	copied.Message = frm.Message.Copy().(types.String)
+	copied.Unknown3 = frm.Unknown3.Copy().(types.UInt8)
+	copied.Unknown4 = frm.Unknown4.Copy().(types.String)
+	copied.GameKey = frm.GameKey.Copy().(GameKey)
+	copied.Unknown5 = frm.Unknown5.Copy().(types.DateTime)
+	copied.ExpiresOn = frm.ExpiresOn.Copy().(types.DateTime)
+
+	return copied
+}
+
+// Equals checks if the given FriendRequestMessage contains the same data as the current FriendRequestMessage
+func (frm FriendRequestMessage) Equals(o types.RVType) bool {
+	if _, ok := o.(FriendRequestMessage); !ok {
+		return false
+	}
+
+	other := o.(FriendRequestMessage)
+
+	if frm.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !frm.Data.Equals(other.Data) {
+		return false
+	}
+
+	if !frm.FriendRequestID.Equals(other.FriendRequestID) {
+		return false
+	}
+
+	if !frm.Received.Equals(other.Received) {
+		return false
+	}
+
+	if !frm.Unknown2.Equals(other.Unknown2) {
+		return false
+	}
+
+	if !frm.Message.Equals(other.Message) {
+		return false
+	}
+
+	if !frm.Unknown3.Equals(other.Unknown3) {
+		return false
+	}
+
+	if !frm.Unknown4.Equals(other.Unknown4) {
+		return false
+	}
+
+	if !frm.GameKey.Equals(other.GameKey) {
+		return false
+	}
+
+	if !frm.Unknown5.Equals(other.Unknown5) {
+		return false
+	}
+
+	return frm.ExpiresOn.Equals(other.ExpiresOn)
+}
+
+// CopyRef copies the current value of the FriendRequestMessage
+// and returns a pointer to the new copy
+func (frm FriendRequestMessage) CopyRef() types.RVTypePtr {
+	copied := frm.Copy().(FriendRequestMessage)
+	return &copied
+}
+
+// Deref takes a pointer to the FriendRequestMessage
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (frm *FriendRequestMessage) Deref() types.RVType {
+	return *frm
+}
+
+// String returns the string representation of the FriendRequestMessage
+func (frm FriendRequestMessage) String() string {
+	return frm.FormatToString(0)
+}
+
+// FormatToString pretty-prints the FriendRequestMessage using the provided indentation level
+func (frm FriendRequestMessage) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("FriendRequestMessage{\n")
+	fmt.Fprintf(&b, "%sData (parent): %s,\n", indentationValues, frm.Data.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sFriendRequestID: %s,\n", indentationValues, frm.FriendRequestID)
+	fmt.Fprintf(&b, "%sReceived: %s,\n", indentationValues, frm.Received)
+	fmt.Fprintf(&b, "%sUnknown2: %s,\n", indentationValues, frm.Unknown2)
+	fmt.Fprintf(&b, "%sMessage: %s,\n", indentationValues, frm.Message)
+	fmt.Fprintf(&b, "%sUnknown3: %s,\n", indentationValues, frm.Unknown3)
+	fmt.Fprintf(&b, "%sUnknown4: %s,\n", indentationValues, frm.Unknown4)
+	fmt.Fprintf(&b, "%sGameKey: %s,\n", indentationValues, frm.GameKey.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sUnknown5: %s,\n", indentationValues, frm.Unknown5.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sExpiresOn: %s,\n", indentationValues, frm.ExpiresOn.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewFriendRequestMessage returns a new FriendRequestMessage
+func NewFriendRequestMessage() FriendRequestMessage {
+	return FriendRequestMessage{
+		Data:            types.NewData(),
+		FriendRequestID: types.NewUInt64(0),
+		Received:        types.NewBool(false),
+		Unknown2:        types.NewUInt8(0),
+		Message:         types.NewString(""),
+		Unknown3:        types.NewUInt8(0),
+		Unknown4:        types.NewString(""),
+		GameKey:         NewGameKey(),
+		Unknown5:        types.NewDateTime(0),
+		ExpiresOn:       types.NewDateTime(0),
+	}
+
+}

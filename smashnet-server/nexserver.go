@@ -1,0 +1,334 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2"
+	"github.com/PretendoNetwork/nex-go/v2/encryption"
+	"github.com/PretendoNetwork/nex-go/v2/types"
+	_ "github.com/PretendoNetwork/nex-protocols-go/v2" // registers DataHolder types (AuthenticationInfo…)
+	nex_globals "github.com/PretendoNetwork/nex-protocols-go/v2/globals"
+	nat_traversal "github.com/PretendoNetwork/nex-protocols-go/v2/nat-traversal"
+	secure_connection "github.com/PretendoNetwork/nex-protocols-go/v2/secure-connection"
+	ticket_granting "github.com/PretendoNetwork/nex-protocols-go/v2/ticket-granting"
+	ticket_granting_types "github.com/PretendoNetwork/nex-protocols-go/v2/ticket-granting/types"
+
+	"smashnet/internal/nattraversal"
+	"smashnet/internal/secureconnection"
+)
+
+// Both NEX endpoints live on the same WebSocket server. The Switch supports a secure
+// server "at the same address" as the auth server: the station URL then points to
+// 0.0.0.1:1 and the client reuses the auth host/port, selecting the endpoint by sid.
+const (
+	authStreamID   = 1
+	secureStreamID = 2
+)
+
+var (
+	nexServer      *nex.PRUDPServer
+	authEndpoint   *nex.PRUDPEndPoint
+	secureEndpoint *nex.PRUDPEndPoint
+
+	// Protocols we answer ourselves. Anything else gets logged and a NotImplemented error,
+	// so the game fails fast with an error code instead of hanging.
+	handledProtocols = map[uint16]bool{
+		ticket_granting.ProtocolID:   true,
+		secure_connection.ProtocolID: true,
+		nat_traversal.ProtocolID:     true,
+	}
+)
+
+func secureStationURL() string {
+	return fmt.Sprintf("prudps:/address=0.0.0.1;port=1;CID=1;PID=%d;sid=%d;stream=10;type=2", pidSecureServer, secureStreamID)
+}
+
+func startNEX(certFile, keyFile string) {
+	nexServer = nex.NewPRUDPServer()
+	nexServer.AccessKey = SmashAccessKey
+	nexServer.SessionKeyLength = 32
+	nexServer.SetFragmentSize(962)
+	nexServer.LibraryVersions.SetDefault(parseLibraryVersion(cfg.NEXVersion))
+	// Switch wire format: 64-bit PIDs and versioned Structure headers.
+	nexServer.ByteStreamSettings.PIDSize = 8
+	nexServer.ByteStreamSettings.UseStructureHeader = true
+
+	// ---------- authentication endpoint ----------
+	authEndpoint = nex.NewPRUDPEndPoint(authStreamID)
+	// PRUDP-Lite (Switch) payloads travel inside TLS and are not RC4-encrypted.
+	authEndpoint.DefaultStreamSettings.EncryptionAlgorithm = encryption.NewDummyEncryption()
+	authEndpoint.ServerAccount = authServerAccount
+	authEndpoint.AccountDetailsByPID = accountDetailsByPID
+	authEndpoint.AccountDetailsByUsername = accountDetailsByUsername
+
+	tg := ticket_granting.NewProtocol()
+	tg.SetHandlerValidateAndRequestTicketWithParam(validateAndRequestTicketWithParam)
+	tg.SetHandlerValidateAndRequestTicketWithCustomData(validateAndRequestTicketWithCustomData)
+	tg.SetHandlerRequestTicket(requestTicket)
+	authEndpoint.RegisterServiceProtocol(tg)
+	attachCatchAll(authEndpoint, "AUTH")
+
+	// ---------- secure endpoint ----------
+	secureEndpoint = nex.NewPRUDPEndPoint(secureStreamID)
+	secureEndpoint.DefaultStreamSettings.EncryptionAlgorithm = encryption.NewDummyEncryption()
+	secureEndpoint.IsSecureEndPoint = true
+	secureEndpoint.ServerAccount = secureServerAccount
+	secureEndpoint.AccountDetailsByPID = accountDetailsByPID
+	secureEndpoint.AccountDetailsByUsername = accountDetailsByUsername
+
+	sc := secure_connection.NewProtocol()
+	secureEndpoint.RegisterServiceProtocol(sc)
+	scCommon := secureconnection.NewCommonProtocol(sc)
+	scCommon.EnableInsecureRegister()
+	// The login itself was already validated by the Kerberos ticket on connect.
+	scCommon.ValidateLoginData = func(pid types.PID, loginData types.DataHolder) *nex.Error { return nil }
+
+	nt := nat_traversal.NewProtocol()
+	secureEndpoint.RegisterServiceProtocol(nt)
+	nattraversal.NewCommonProtocol(nt)
+
+	attachCatchAll(secureEndpoint, "SECURE")
+
+	secureEndpoint.OnConnectionEnded(func(c *nex.PRUDPConnection) {
+		logf("SECURE", "Desconectado PID %s", pidString(uint64(c.PID())))
+	})
+	authEndpoint.OnError(func(err *nex.Error) { logf("AUTH", "error: %s", err.Error()) })
+	secureEndpoint.OnError(func(err *nex.Error) { logf("SECURE", "error: %s", err.Error()) })
+
+	nexServer.BindPRUDPEndPoint(authEndpoint)
+	nexServer.BindPRUDPEndPoint(secureEndpoint)
+	authEndpoint.EnableVerboseRMC(cfg.VerboseRMC)
+	secureEndpoint.EnableVerboseRMC(cfg.VerboseRMC)
+
+	logf("INFO", "NEX (WebSocket+TLS) escuchando en el puerto %d", cfg.NEXPort)
+	nexServer.ListenWebSocketSecure(cfg.NEXPort, certFile, keyFile)
+}
+
+// attachCatchAll logs every RMC request and answers the ones nobody handles.
+func attachCatchAll(ep *nex.PRUDPEndPoint, tag string) {
+	ep.OnData(func(packet nex.PacketInterface) {
+		msg := packet.RMCMessage()
+		if !msg.IsRequest {
+			return
+		}
+		name := protocolName(msg.ProtocolID)
+		if handledProtocols[msg.ProtocolID] {
+			logf(tag, "→ %s (%d) método %d  [PID %s]", name, msg.ProtocolID, msg.MethodID, senderPID(packet))
+			return
+		}
+		logf("FALTA", "%s pidió %s (%d) método %d — NO IMPLEMENTADO [PID %s]\n         parámetros (%d bytes): %s",
+			tag, name, msg.ProtocolID, msg.MethodID, senderPID(packet), len(msg.Parameters), hexPreview(msg.Parameters, 256))
+		resp := nex.NewRMCError(ep, nex.ResultCodes.Core.NotImplemented)
+		resp.ProtocolID = msg.ProtocolID
+		resp.MethodID = msg.MethodID
+		resp.CallID = msg.CallID
+		nex_globals.Respond(packet, resp)
+	})
+}
+
+// ---------------------------------------------------------------- authentication
+
+// NEX 4.4.0+ (Switch): ValidateAndRequestTicketWithParam
+func validateAndRequestTicketWithParam(err error, packet nex.PacketInterface, callID uint32, param ticket_granting_types.ValidateAndRequestTicketParam) (*nex.RMCMessage, *nex.Error) {
+	if err != nil {
+		logf("AUTH", "Petición de login ilegible: %v", err)
+		return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
+	}
+	logf("AUTH", "Login (WithParam): usuario=%s plataforma=%d versión NEX del juego=%d versión cliente=%d",
+		maskPID(string(param.Username)), param.PlatformType, param.APIVersionGeneral, param.APIVersionCustom)
+	noteGameNEXVersion(uint32(param.APIVersionGeneral))
+
+	pid, ticket, sourceKey, nerr := loginPlayer(string(param.Username), param.ExtraData)
+	if nerr != nil {
+		return nil, nerr
+	}
+
+	result := ticket_granting_types.NewValidateAndRequestTicketResult()
+	result.SourcePID = types.NewPID(pid)
+	result.BufResponse = types.NewBuffer(ticket)
+	result.ServiceNodeURL = types.NewStationURL(types.NewString(secureStationURL()))
+	result.CurrentUTCTime = types.NewDateTime(0).Now()
+	result.ReturnMsg = types.NewString(buildName())
+	result.SourceKey = types.NewString(hex.EncodeToString(sourceKey))
+
+	out := nex.NewByteStreamOut(authEndpoint.LibraryVersions(), authEndpoint.ByteStreamSettings())
+	result.WriteTo(out)
+
+	resp := nex.NewRMCSuccess(authEndpoint, out.Bytes())
+	resp.ProtocolID = ticket_granting.ProtocolID
+	resp.MethodID = ticket_granting.MethodLoginWithContext
+	resp.CallID = callID
+	return resp, nil
+}
+
+// Before NEX 4.4.0 (Switch): ValidateAndRequestTicketWithCustomData (LoginEx)
+func validateAndRequestTicketWithCustomData(err error, packet nex.PacketInterface, callID uint32, strUserName types.String, oExtraData types.DataHolder) (*nex.RMCMessage, *nex.Error) {
+	if err != nil {
+		logf("AUTH", "Petición de login ilegible: %v", err)
+		return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
+	}
+	logf("AUTH", "Login (CustomData): usuario=%s", maskPID(string(strUserName)))
+
+	pid, ticket, sourceKey, nerr := loginPlayer(string(strUserName), oExtraData)
+	if nerr != nil {
+		return nil, nerr
+	}
+
+	connData := types.NewRVConnectionData()
+	connData.StationURL = types.NewStationURL(types.NewString(secureStationURL()))
+	connData.SpecialProtocols = types.NewList[types.UInt8]()
+	connData.StationURLSpecialProtocols = types.NewStationURL("")
+	connData.Time = types.NewDateTime(0).Now()
+
+	out := nex.NewByteStreamOut(authEndpoint.LibraryVersions(), authEndpoint.ByteStreamSettings())
+	types.NewQResultSuccess(nex.ResultCodes.Core.Unknown).WriteTo(out)
+	types.NewPID(pid).WriteTo(out)
+	types.NewBuffer(ticket).WriteTo(out)
+	connData.WriteTo(out)
+	types.NewString(buildName()).WriteTo(out)
+	types.NewString(hex.EncodeToString(sourceKey)).WriteTo(out)
+
+	resp := nex.NewRMCSuccess(authEndpoint, out.Bytes())
+	resp.ProtocolID = ticket_granting.ProtocolID
+	resp.MethodID = ticket_granting.MethodLoginEx
+	resp.CallID = callID
+	return resp, nil
+}
+
+// RequestTicket is only used if the first ticket wasn't for the secure server. Ours always
+// is, so a Switch client should never need it; answer with an error and log it.
+func requestTicket(err error, packet nex.PacketInterface, callID uint32, idSource types.PID, idTarget types.PID) (*nex.RMCMessage, *nex.Error) {
+	logf("AUTH", "RequestTicket inesperado (origen %s → destino %d)", pidString(uint64(idSource)), uint64(idTarget))
+	return nil, nex.NewError(nex.ResultCodes.Core.NotImplemented, "RequestTicket not supported")
+}
+
+// loginPlayer validates the username/PID, creates the account if needed and builds a ticket
+// for the secure server, encrypted with a fresh random source key.
+func loginPlayer(username string, extra types.DataHolder) (uint64, []byte, []byte, *nex.Error) {
+	pid, ok := parsePID(username)
+	if !ok {
+		logf("AUTH", "Rechazado: el usuario %q no es un PID", username)
+		return 0, nil, nil, nex.NewError(nex.ResultCodes.RendezVous.InvalidUsername, "bad username")
+	}
+	if pid == pidRejected {
+		logf("AUTH", "Rechazado: el emulador envió el PID 0xcafe → no hay PID configurado o la versión de Smash no es la correcta (13.0.5)")
+		return 0, nil, nil, nex.NewError(nex.ResultCodes.RendezVous.InvalidUsername, "no PID / wrong game version")
+	}
+	if pid <= pidSecureServer {
+		return 0, nil, nil, nex.NewError(nex.ResultCodes.RendezVous.InvalidUsername, "reserved PID")
+	}
+
+	if extra.Object != nil {
+		if info, ok := extra.Object.(ticket_granting_types.AuthenticationInfo); ok {
+			logf("AUTH", "  token recibido (%d caracteres, tipo %d, NGS %d, server %d)",
+				len(string(info.Token)), info.TokenType, info.NGSVersion, info.ServerVersion)
+		}
+	}
+
+	account, isNew := touchAccount(pid)
+	if isNew {
+		logf("AUTH", "  ¡Jugador nuevo! Cuenta creada automáticamente (%s)", maskPID(username))
+	} else {
+		logf("AUTH", "  Jugador conocido (%s), login nº %d", maskPID(username), account.Logins)
+	}
+
+	source := nex.NewAccount(types.NewPID(pid), username, "", true)
+	sourceKey := make([]byte, 16)
+	if _, err := rand.Read(sourceKey); err != nil {
+		return 0, nil, nil, nex.NewError(nex.ResultCodes.Authentication.Unknown, "rng")
+	}
+	ticket, nerr := generateTicket(source, secureServerAccount, sourceKey)
+	if nerr != nil {
+		logf("AUTH", "  Error generando el ticket: %s", nerr.Error())
+		return 0, nil, nil, nerr
+	}
+	return pid, ticket, sourceKey, nil
+}
+
+// generateTicket is adapted from nex-protocols-common-go's ticket-granting/generate_ticket.go (AGPL-3.0).
+func generateTicket(source, target *nex.Account, sourceKey []byte) ([]byte, *nex.Error) {
+	targetKey := nex.DeriveKerberosKey(target.PID, []byte(target.Password))
+	sessionKey := make([]byte, nexServer.SessionKeyLength)
+	if _, err := rand.Read(sessionKey); err != nil {
+		return nil, nex.NewError(nex.ResultCodes.Authentication.Unknown, "rng")
+	}
+
+	internal := nex.NewKerberosTicketInternalData(nexServer)
+	internal.Issued = types.NewDateTime(0).Now()
+	internal.SourcePID = source.PID
+	internal.SessionKey = sessionKey
+
+	encInternal, err := internal.Encrypt(targetKey, nex.NewByteStreamOut(authEndpoint.LibraryVersions(), authEndpoint.ByteStreamSettings()))
+	if err != nil {
+		return nil, nex.NewError(nex.ResultCodes.Authentication.Unknown, "encrypt internal")
+	}
+
+	ticket := nex.NewKerberosTicket()
+	ticket.SessionKey = sessionKey
+	ticket.TargetPID = target.PID
+	ticket.InternalData = types.NewBuffer(encInternal)
+
+	enc, err := ticket.Encrypt(sourceKey, nex.NewByteStreamOut(authEndpoint.LibraryVersions(), authEndpoint.ByteStreamSettings()))
+	if err != nil {
+		return nil, nex.NewError(nex.ResultCodes.Authentication.Unknown, "encrypt ticket")
+	}
+	return enc, nil
+}
+
+// ---------------------------------------------------------------- helpers
+
+var announcedGameVersion uint32
+
+func noteGameNEXVersion(v uint32) {
+	if v == 0 || v == announcedGameVersion {
+		return
+	}
+	announcedGameVersion = v
+	major, minor, patch := v/10000, (v/100)%100, v%100
+	logf("INFO", "El juego usa NEX %d.%d.%d (el servidor anuncia %s). Si las salas fallan, prueba -nex-version %d.%d.%d",
+		major, minor, patch, cfg.NEXVersion, major, minor, patch)
+}
+
+func buildName() string { return "SmashNet" }
+
+func parseLibraryVersion(s string) *nex.LibraryVersion {
+	parts := strings.Split(s, ".")
+	n := [3]int{}
+	for i := 0; i < 3 && i < len(parts); i++ {
+		n[i], _ = strconv.Atoi(parts[i])
+	}
+	return nex.NewLibraryVersion(n[0], n[1], n[2])
+}
+
+func parsePID(s string) (uint64, bool) {
+	v, err := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
+	return v, err == nil && v != 0
+}
+
+func pidString(pid uint64) string { return maskPID(strconv.FormatUint(pid, 10)) }
+
+// maskPID hides most of the PID in logs: on this network a PID works like a password.
+func maskPID(s string) string {
+	if len(s) <= 4 {
+		return "****"
+	}
+	return "…" + s[len(s)-4:]
+}
+
+func senderPID(packet nex.PacketInterface) string {
+	if c, ok := packet.Sender().(*nex.PRUDPConnection); ok {
+		return pidString(uint64(c.PID()))
+	}
+	return "?"
+}
+
+func hexPreview(b []byte, max int) string {
+	if len(b) > max {
+		return hex.EncodeToString(b[:max]) + "…"
+	}
+	return hex.EncodeToString(b)
+}

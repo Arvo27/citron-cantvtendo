@@ -102,6 +102,47 @@ std::string RandomHex(std::size_t bytes) {
     return Common::HexToString(buffer, /*upper=*/false);
 }
 
+// [SmashNet] "Cuenta invisible": with no Nextendo account linked and no PID configured, pick a
+// random Network ID once and keep it in the config folder, so every launch presents the same
+// identity to the SmashNet server without any sign-in. Delete smashnet_pid.txt to get a new one.
+u64 GetOrCreateSmashNetPid() {
+    static std::mutex mutex;
+    static u64 cached = 0;
+    std::scoped_lock lock{mutex};
+    if (cached != 0) {
+        return cached;
+    }
+
+    const auto path = Common::FS::GetCitronPath(Common::FS::CitronPath::ConfigDir) / "smashnet_pid.txt";
+    const auto existing = Common::FS::ReadStringFromFile(path, Common::FS::FileType::TextFile);
+    if (!existing.empty()) {
+        try {
+            const u64 value = std::stoull(existing);
+            if (value > 0xffff) {
+                cached = value;
+                return cached;
+            }
+        } catch (...) {
+        }
+    }
+
+    u64 value = 0;
+    while (value <= 0xffff) {
+        if (RAND_bytes(reinterpret_cast<unsigned char*>(&value), sizeof(value)) != 1) {
+            LOG_ERROR(Service_ACC, "[SmashNet] Could not generate a random PID");
+            return 0;
+        }
+        value &= 0x7fffffffffffffffULL; // keep it positive for anything that parses it signed
+    }
+    if (Common::FS::WriteStringToFile(path, Common::FS::FileType::TextFile, std::to_string(value)) == 0) {
+        LOG_WARNING(Service_ACC, "[SmashNet] Could not save the generated PID; it will change next launch");
+    } else {
+        LOG_INFO(Service_ACC, "[SmashNet] Created a new online identity (saved in smashnet_pid.txt)");
+    }
+    cached = value;
+    return cached;
+}
+
 EVP_PKEY* GetBaasSigningKey() {
     static EVP_PKEY* key = []() -> EVP_PKEY* {
         std::string pem;
@@ -1130,7 +1171,8 @@ private:
                     return std::stoull(pid_env);
                 } catch (...) {}
             }
-            return 0;
+            // [SmashNet] No account and no manual PID: use the automatic per-install identity.
+            return GetOrCreateSmashNetPid();
         }();
 
         if (raw_pid == 0) {

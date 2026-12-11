@@ -1,0 +1,120 @@
+// Package types implements all the types used by the Friends3DS protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// FriendInfo is a type within the Friends3DS protocol
+type FriendInfo struct {
+	types.Structure
+	PID     types.PID
+	Unknown types.DateTime
+}
+
+// WriteTo writes the FriendInfo to the given writable
+func (fi FriendInfo) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	fi.PID.WriteTo(contentWritable)
+	fi.Unknown.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	fi.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the FriendInfo from the given readable
+func (fi *FriendInfo) ExtractFrom(readable types.Readable) error {
+	if err := fi.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendInfo header. %s", err.Error())
+	}
+
+	if err := fi.PID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendInfo.PID. %s", err.Error())
+	}
+
+	if err := fi.Unknown.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendInfo.Unknown. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of FriendInfo
+func (fi FriendInfo) Copy() types.RVType {
+	copied := NewFriendInfo()
+
+	copied.StructureVersion = fi.StructureVersion
+	copied.PID = fi.PID.Copy().(types.PID)
+	copied.Unknown = fi.Unknown.Copy().(types.DateTime)
+
+	return copied
+}
+
+// Equals checks if the given FriendInfo contains the same data as the current FriendInfo
+func (fi FriendInfo) Equals(o types.RVType) bool {
+	if _, ok := o.(FriendInfo); !ok {
+		return false
+	}
+
+	other := o.(FriendInfo)
+
+	if fi.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !fi.PID.Equals(other.PID) {
+		return false
+	}
+
+	return fi.Unknown.Equals(other.Unknown)
+}
+
+// CopyRef copies the current value of the FriendInfo
+// and returns a pointer to the new copy
+func (fi FriendInfo) CopyRef() types.RVTypePtr {
+	copied := fi.Copy().(FriendInfo)
+	return &copied
+}
+
+// Deref takes a pointer to the FriendInfo
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (fi *FriendInfo) Deref() types.RVType {
+	return *fi
+}
+
+// String returns the string representation of the FriendInfo
+func (fi FriendInfo) String() string {
+	return fi.FormatToString(0)
+}
+
+// FormatToString pretty-prints the FriendInfo using the provided indentation level
+func (fi FriendInfo) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("FriendInfo{\n")
+	fmt.Fprintf(&b, "%sPID: %s,\n", indentationValues, fi.PID.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sUnknown: %s,\n", indentationValues, fi.Unknown.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewFriendInfo returns a new FriendInfo
+func NewFriendInfo() FriendInfo {
+	return FriendInfo{
+		PID:     types.NewPID(0),
+		Unknown: types.NewDateTime(0),
+	}
+
+}

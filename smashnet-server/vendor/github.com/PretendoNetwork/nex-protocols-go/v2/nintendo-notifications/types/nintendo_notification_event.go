@@ -1,0 +1,134 @@
+// Package types implements all the types used by the NintendoNotifications protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+	"github.com/PretendoNetwork/nex-protocols-go/v2/nintendo-notifications/constants"
+)
+
+// NintendoNotificationEvent is a type within the NintendoNotifications protocol
+type NintendoNotificationEvent struct {
+	types.Structure
+	Type       constants.NotificationType
+	SenderPID  types.PID
+	DataHolder types.DataHolder
+}
+
+// WriteTo writes the NintendoNotificationEvent to the given writable
+func (nne NintendoNotificationEvent) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	nne.Type.WriteTo(contentWritable)
+	nne.SenderPID.WriteTo(contentWritable)
+	nne.DataHolder.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	nne.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the NintendoNotificationEvent from the given readable
+func (nne *NintendoNotificationEvent) ExtractFrom(readable types.Readable) error {
+	if err := nne.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoNotificationEvent header. %s", err.Error())
+	}
+
+	if err := nne.Type.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoNotificationEvent.Type. %s", err.Error())
+	}
+
+	if err := nne.SenderPID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoNotificationEvent.SenderPID. %s", err.Error())
+	}
+
+	if err := nne.DataHolder.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract NintendoNotificationEvent.DataHolder. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of NintendoNotificationEvent
+func (nne NintendoNotificationEvent) Copy() types.RVType {
+	copied := NewNintendoNotificationEvent()
+
+	copied.StructureVersion = nne.StructureVersion
+	copied.Type = nne.Type
+	copied.SenderPID = nne.SenderPID.Copy().(types.PID)
+	copied.DataHolder = nne.DataHolder.Copy().(types.DataHolder)
+
+	return copied
+}
+
+// Equals checks if the given NintendoNotificationEvent contains the same data as the current NintendoNotificationEvent
+func (nne NintendoNotificationEvent) Equals(o types.RVType) bool {
+	if _, ok := o.(NintendoNotificationEvent); !ok {
+		return false
+	}
+
+	other := o.(NintendoNotificationEvent)
+
+	if nne.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if nne.Type != other.Type {
+		return false
+	}
+
+	if !nne.SenderPID.Equals(other.SenderPID) {
+		return false
+	}
+
+	return nne.DataHolder.Equals(other.DataHolder)
+}
+
+// CopyRef copies the current value of the NintendoNotificationEvent
+// and returns a pointer to the new copy
+func (nne NintendoNotificationEvent) CopyRef() types.RVTypePtr {
+	copied := nne.Copy().(NintendoNotificationEvent)
+	return &copied
+}
+
+// Deref takes a pointer to the NintendoNotificationEvent
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (nne *NintendoNotificationEvent) Deref() types.RVType {
+	return *nne
+}
+
+// String returns the string representation of the NintendoNotificationEvent
+func (nne NintendoNotificationEvent) String() string {
+	return nne.FormatToString(0)
+}
+
+// FormatToString pretty-prints the NintendoNotificationEvent using the provided indentation level
+func (nne NintendoNotificationEvent) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("NintendoNotificationEvent{\n")
+	fmt.Fprintf(&b, "%sType: %s,\n", indentationValues, nne.Type)
+	fmt.Fprintf(&b, "%sSenderPID: %s,\n", indentationValues, nne.SenderPID.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sDataHolder: %s,\n", indentationValues, nne.DataHolder.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewNintendoNotificationEvent returns a new NintendoNotificationEvent
+func NewNintendoNotificationEvent() NintendoNotificationEvent {
+	return NintendoNotificationEvent{
+		Type:       constants.NotificationType(0),
+		SenderPID:  types.NewPID(0),
+		DataHolder: types.NewDataHolder(),
+	}
+
+}

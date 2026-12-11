@@ -1,0 +1,120 @@
+// Package types implements all the types used by the Matchmaking protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// GatheringURLs is a type within the Matchmaking protocol
+type GatheringURLs struct {
+	types.Structure
+	GID            types.UInt32
+	LstStationURLs types.List[types.StationURL]
+}
+
+// WriteTo writes the GatheringURLs to the given writable
+func (gurl GatheringURLs) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	gurl.GID.WriteTo(contentWritable)
+	gurl.LstStationURLs.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	gurl.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the GatheringURLs from the given readable
+func (gurl *GatheringURLs) ExtractFrom(readable types.Readable) error {
+	if err := gurl.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract GatheringURLs header. %s", err.Error())
+	}
+
+	if err := gurl.GID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract GatheringURLs.GID. %s", err.Error())
+	}
+
+	if err := gurl.LstStationURLs.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract GatheringURLs.LstStationURLs. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of GatheringURLs
+func (gurl GatheringURLs) Copy() types.RVType {
+	copied := NewGatheringURLs()
+
+	copied.StructureVersion = gurl.StructureVersion
+	copied.GID = gurl.GID.Copy().(types.UInt32)
+	copied.LstStationURLs = gurl.LstStationURLs.Copy().(types.List[types.StationURL])
+
+	return copied
+}
+
+// Equals checks if the given GatheringURLs contains the same data as the current GatheringURLs
+func (gurl GatheringURLs) Equals(o types.RVType) bool {
+	if _, ok := o.(GatheringURLs); !ok {
+		return false
+	}
+
+	other := o.(GatheringURLs)
+
+	if gurl.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !gurl.GID.Equals(other.GID) {
+		return false
+	}
+
+	return gurl.LstStationURLs.Equals(other.LstStationURLs)
+}
+
+// CopyRef copies the current value of the GatheringURLs
+// and returns a pointer to the new copy
+func (gurl GatheringURLs) CopyRef() types.RVTypePtr {
+	copied := gurl.Copy().(GatheringURLs)
+	return &copied
+}
+
+// Deref takes a pointer to the GatheringURLs
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (gurl *GatheringURLs) Deref() types.RVType {
+	return *gurl
+}
+
+// String returns the string representation of the GatheringURLs
+func (gurl GatheringURLs) String() string {
+	return gurl.FormatToString(0)
+}
+
+// FormatToString pretty-prints the GatheringURLs using the provided indentation level
+func (gurl GatheringURLs) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("GatheringURLs{\n")
+	fmt.Fprintf(&b, "%sGID: %s,\n", indentationValues, gurl.GID)
+	fmt.Fprintf(&b, "%sLstStationURLs: %s,\n", indentationValues, gurl.LstStationURLs)
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewGatheringURLs returns a new GatheringURLs
+func NewGatheringURLs() GatheringURLs {
+	return GatheringURLs{
+		GID:            types.NewUInt32(0),
+		LstStationURLs: types.NewList[types.StationURL](),
+	}
+
+}

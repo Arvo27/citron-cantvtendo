@@ -1,0 +1,63 @@
+# SmashNet — servidor
+
+Servidor online alternativo para **Super Smash Bros. Ultimate** (versión 13.0.5), pensado para
+el emulador Citron de este repositorio. Sustituye a los servidores NEX de Nintendo / Nextendo.
+
+> Estado: **versión 0.1 (pruebas)**. Funcionan el login con cuenta automática, la conexión
+> segura, el registro y la prueba de NAT. Las **salas todavía no**: todo lo que el juego pida
+> y no esté implementado se apunta en el log como `[FALTA]`, para implementarlo después.
+
+## Arrancarlo
+
+```
+smashnet-server -public-ip TU.IP.PUBLICA
+```
+
+| Opción | Para qué |
+| --- | --- |
+| `-public-ip` | IP con la que los jugadores llegan al servidor (obligatorio fuera de pruebas locales) |
+| `-secondary-ip` | Segunda IP pública opcional (mejora la detección de NAT) |
+| `-nex-version` | Versión de NEX anunciada (por defecto `4.0.0`; el log dice cuál usa el juego) |
+| `-data` | Carpeta de datos: cuentas, certificado y logs (por defecto `smashnet-data`) |
+| `-verbose` | Registra el contenido completo de cada llamada (para depurar) |
+
+Puertos que hay que abrir: **TCP 443** (NEX) y **UDP 10025 y 10125** (prueba de NAT).
+
+En el emulador: **Emulación → Configurar → Red**, pon la IP del servidor en los dos campos de
+Nextendo (servidor y NAT) y activa la redirección en el menú **NexTendo**.
+
+## Cómo funciona
+
+1. Citron redirige los dominios de Nintendo a este servidor.
+2. El juego hace login (NEX `TicketGranting`) con su PID. Si es nuevo, se crea la cuenta sola.
+3. Recibe un ticket Kerberos y entra al servidor seguro (mismo puerto, `sid=2`).
+4. Registra sus direcciones y hace la prueba de NAT.
+5. (Pendiente) Salas y emparejamiento: `MatchmakeExtension` y métodos propios de Smash.
+
+## Compilar
+
+Todas las dependencias están en `vendor/`, no hace falta internet:
+
+```
+go build -mod=vendor -o smashnet-server .
+```
+
+## Pruebas sin el juego
+
+`tests/` contiene pruebas con el cliente de referencia
+[NintendoClients](https://github.com/kinnay/NintendoClients) (`pip install nintendoclients`):
+
+```
+python3 tests/test_login.py
+python3 tests/test_register_nat.py
+```
+
+## Licencia
+
+**AGPL-3.0**, porque se basa en las librerías de [Pretendo Network](https://github.com/PretendoNetwork)
+(`nex-go`, `nex-protocols-go`, y partes de `nex-protocols-common-go` en `internal/`), que son AGPL-3.0.
+Si ofreces este servidor modificado a otras personas, tienes que ofrecerles también su código fuente.
+
+Datos de referencia del protocolo: wiki de [NintendoClients](https://github.com/kinnay/NintendoClients/wiki).
+
+No contiene código, claves ni archivos de Nintendo.

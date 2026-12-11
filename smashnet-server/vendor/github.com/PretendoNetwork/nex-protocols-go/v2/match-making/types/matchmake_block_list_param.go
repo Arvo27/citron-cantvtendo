@@ -1,0 +1,107 @@
+// Package types implements all the types used by the Matchmaking protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// MatchmakeBlockListParam is a type within the Matchmaking protocol
+type MatchmakeBlockListParam struct {
+	types.Structure
+	OptionFlag types.UInt32
+}
+
+// WriteTo writes the MatchmakeBlockListParam to the given writable
+func (mblp MatchmakeBlockListParam) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	mblp.OptionFlag.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	mblp.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the MatchmakeBlockListParam from the given readable
+func (mblp *MatchmakeBlockListParam) ExtractFrom(readable types.Readable) error {
+	if err := mblp.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract MatchmakeBlockListParam header. %s", err.Error())
+	}
+
+	if err := mblp.OptionFlag.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract MatchmakeBlockListParam.OptionFlag. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of MatchmakeBlockListParam
+func (mblp MatchmakeBlockListParam) Copy() types.RVType {
+	copied := NewMatchmakeBlockListParam()
+
+	copied.StructureVersion = mblp.StructureVersion
+	copied.OptionFlag = mblp.OptionFlag.Copy().(types.UInt32)
+
+	return copied
+}
+
+// Equals checks if the given MatchmakeBlockListParam contains the same data as the current MatchmakeBlockListParam
+func (mblp MatchmakeBlockListParam) Equals(o types.RVType) bool {
+	if _, ok := o.(MatchmakeBlockListParam); !ok {
+		return false
+	}
+
+	other := o.(MatchmakeBlockListParam)
+
+	if mblp.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	return mblp.OptionFlag.Equals(other.OptionFlag)
+}
+
+// CopyRef copies the current value of the MatchmakeBlockListParam
+// and returns a pointer to the new copy
+func (mblp MatchmakeBlockListParam) CopyRef() types.RVTypePtr {
+	copied := mblp.Copy().(MatchmakeBlockListParam)
+	return &copied
+}
+
+// Deref takes a pointer to the MatchmakeBlockListParam
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (mblp *MatchmakeBlockListParam) Deref() types.RVType {
+	return *mblp
+}
+
+// String returns the string representation of the MatchmakeBlockListParam
+func (mblp MatchmakeBlockListParam) String() string {
+	return mblp.FormatToString(0)
+}
+
+// FormatToString pretty-prints the MatchmakeBlockListParam using the provided indentation level
+func (mblp MatchmakeBlockListParam) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("MatchmakeBlockListParam{\n")
+	fmt.Fprintf(&b, "%sOptionFlag: %s,\n", indentationValues, mblp.OptionFlag)
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewMatchmakeBlockListParam returns a new MatchmakeBlockListParam
+func NewMatchmakeBlockListParam() MatchmakeBlockListParam {
+	return MatchmakeBlockListParam{
+		OptionFlag: types.NewUInt32(0),
+	}
+
+}

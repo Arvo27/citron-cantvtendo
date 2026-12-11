@@ -1,0 +1,120 @@
+// Package types implements all the types used by the Matchmaking protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// FindMatchmakeSessionByParticipantResult is a type within the Matchmaking protocol
+type FindMatchmakeSessionByParticipantResult struct {
+	types.Structure
+	PrincipalID types.PID
+	Session     MatchmakeSession
+}
+
+// WriteTo writes the FindMatchmakeSessionByParticipantResult to the given writable
+func (fmsbpr FindMatchmakeSessionByParticipantResult) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	fmsbpr.PrincipalID.WriteTo(contentWritable)
+	fmsbpr.Session.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	fmsbpr.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the FindMatchmakeSessionByParticipantResult from the given readable
+func (fmsbpr *FindMatchmakeSessionByParticipantResult) ExtractFrom(readable types.Readable) error {
+	if err := fmsbpr.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FindMatchmakeSessionByParticipantResult header. %s", err.Error())
+	}
+
+	if err := fmsbpr.PrincipalID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FindMatchmakeSessionByParticipantResult.PrincipalID. %s", err.Error())
+	}
+
+	if err := fmsbpr.Session.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FindMatchmakeSessionByParticipantResult.Session. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of FindMatchmakeSessionByParticipantResult
+func (fmsbpr FindMatchmakeSessionByParticipantResult) Copy() types.RVType {
+	copied := NewFindMatchmakeSessionByParticipantResult()
+
+	copied.StructureVersion = fmsbpr.StructureVersion
+	copied.PrincipalID = fmsbpr.PrincipalID.Copy().(types.PID)
+	copied.Session = fmsbpr.Session.Copy().(MatchmakeSession)
+
+	return copied
+}
+
+// Equals checks if the given FindMatchmakeSessionByParticipantResult contains the same data as the current FindMatchmakeSessionByParticipantResult
+func (fmsbpr FindMatchmakeSessionByParticipantResult) Equals(o types.RVType) bool {
+	if _, ok := o.(FindMatchmakeSessionByParticipantResult); !ok {
+		return false
+	}
+
+	other := o.(FindMatchmakeSessionByParticipantResult)
+
+	if fmsbpr.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !fmsbpr.PrincipalID.Equals(other.PrincipalID) {
+		return false
+	}
+
+	return fmsbpr.Session.Equals(other.Session)
+}
+
+// CopyRef copies the current value of the FindMatchmakeSessionByParticipantResult
+// and returns a pointer to the new copy
+func (fmsbpr FindMatchmakeSessionByParticipantResult) CopyRef() types.RVTypePtr {
+	copied := fmsbpr.Copy().(FindMatchmakeSessionByParticipantResult)
+	return &copied
+}
+
+// Deref takes a pointer to the FindMatchmakeSessionByParticipantResult
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (fmsbpr *FindMatchmakeSessionByParticipantResult) Deref() types.RVType {
+	return *fmsbpr
+}
+
+// String returns the string representation of the FindMatchmakeSessionByParticipantResult
+func (fmsbpr FindMatchmakeSessionByParticipantResult) String() string {
+	return fmsbpr.FormatToString(0)
+}
+
+// FormatToString pretty-prints the FindMatchmakeSessionByParticipantResult using the provided indentation level
+func (fmsbpr FindMatchmakeSessionByParticipantResult) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("FindMatchmakeSessionByParticipantResult{\n")
+	fmt.Fprintf(&b, "%sPrincipalID: %s,\n", indentationValues, fmsbpr.PrincipalID.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sSession: %s,\n", indentationValues, fmsbpr.Session.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewFindMatchmakeSessionByParticipantResult returns a new FindMatchmakeSessionByParticipantResult
+func NewFindMatchmakeSessionByParticipantResult() FindMatchmakeSessionByParticipantResult {
+	return FindMatchmakeSessionByParticipantResult{
+		PrincipalID: types.NewPID(0),
+		Session:     NewMatchmakeSession(),
+	}
+
+}

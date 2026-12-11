@@ -1,0 +1,120 @@
+// Package types implements all the types used by the Matchmaking protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// PlayingSession is a type within the Matchmaking protocol
+type PlayingSession struct {
+	types.Structure
+	PrincipalID types.PID
+	Gathering   GatheringHolder
+}
+
+// WriteTo writes the PlayingSession to the given writable
+func (ps PlayingSession) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	ps.PrincipalID.WriteTo(contentWritable)
+	ps.Gathering.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	ps.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the PlayingSession from the given readable
+func (ps *PlayingSession) ExtractFrom(readable types.Readable) error {
+	if err := ps.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PlayingSession header. %s", err.Error())
+	}
+
+	if err := ps.PrincipalID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PlayingSession.PrincipalID. %s", err.Error())
+	}
+
+	if err := ps.Gathering.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PlayingSession.Gathering. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of PlayingSession
+func (ps PlayingSession) Copy() types.RVType {
+	copied := NewPlayingSession()
+
+	copied.StructureVersion = ps.StructureVersion
+	copied.PrincipalID = ps.PrincipalID.Copy().(types.PID)
+	copied.Gathering = ps.Gathering.Copy().(GatheringHolder)
+
+	return copied
+}
+
+// Equals checks if the given PlayingSession contains the same data as the current PlayingSession
+func (ps PlayingSession) Equals(o types.RVType) bool {
+	if _, ok := o.(PlayingSession); !ok {
+		return false
+	}
+
+	other := o.(PlayingSession)
+
+	if ps.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !ps.PrincipalID.Equals(other.PrincipalID) {
+		return false
+	}
+
+	return ps.Gathering.Equals(other.Gathering)
+}
+
+// CopyRef copies the current value of the PlayingSession
+// and returns a pointer to the new copy
+func (ps PlayingSession) CopyRef() types.RVTypePtr {
+	copied := ps.Copy().(PlayingSession)
+	return &copied
+}
+
+// Deref takes a pointer to the PlayingSession
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (ps *PlayingSession) Deref() types.RVType {
+	return *ps
+}
+
+// String returns the string representation of the PlayingSession
+func (ps PlayingSession) String() string {
+	return ps.FormatToString(0)
+}
+
+// FormatToString pretty-prints the PlayingSession using the provided indentation level
+func (ps PlayingSession) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("PlayingSession{\n")
+	fmt.Fprintf(&b, "%sPrincipalID: %s,\n", indentationValues, ps.PrincipalID.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sGathering: %s,\n", indentationValues, ps.Gathering.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewPlayingSession returns a new PlayingSession
+func NewPlayingSession() PlayingSession {
+	return PlayingSession{
+		PrincipalID: types.NewPID(0),
+		Gathering:   NewGatheringHolder(),
+	}
+
+}

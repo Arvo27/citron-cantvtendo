@@ -1,0 +1,147 @@
+// Package types implements all the types used by the Friends3DS protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// FriendMiiList is a type within the Friends3DS protocol
+type FriendMiiList struct {
+	types.Structure
+	types.Data
+	Unknown1 types.UInt32
+	MiiList  MiiList
+	Unknown2 types.DateTime
+}
+
+// WriteTo writes the FriendMiiList to the given writable
+func (fml FriendMiiList) WriteTo(writable types.Writable) {
+	fml.Data.WriteTo(writable)
+
+	contentWritable := writable.CopyNew()
+
+	fml.Unknown1.WriteTo(contentWritable)
+	fml.MiiList.WriteTo(contentWritable)
+	fml.Unknown2.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	fml.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the FriendMiiList from the given readable
+func (fml *FriendMiiList) ExtractFrom(readable types.Readable) error {
+	if err := fml.Data.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendMiiList.Data. %s", err.Error())
+	}
+
+	if err := fml.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendMiiList header. %s", err.Error())
+	}
+
+	if err := fml.Unknown1.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendMiiList.Unknown1. %s", err.Error())
+	}
+
+	if err := fml.MiiList.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendMiiList.MiiList. %s", err.Error())
+	}
+
+	if err := fml.Unknown2.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract FriendMiiList.Unknown2. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of FriendMiiList
+func (fml FriendMiiList) Copy() types.RVType {
+	copied := NewFriendMiiList()
+
+	copied.StructureVersion = fml.StructureVersion
+	copied.Data = fml.Data.Copy().(types.Data)
+	copied.Unknown1 = fml.Unknown1.Copy().(types.UInt32)
+	copied.MiiList = fml.MiiList.Copy().(MiiList)
+	copied.Unknown2 = fml.Unknown2.Copy().(types.DateTime)
+
+	return copied
+}
+
+// Equals checks if the given FriendMiiList contains the same data as the current FriendMiiList
+func (fml FriendMiiList) Equals(o types.RVType) bool {
+	if _, ok := o.(FriendMiiList); !ok {
+		return false
+	}
+
+	other := o.(FriendMiiList)
+
+	if fml.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !fml.Data.Equals(other.Data) {
+		return false
+	}
+
+	if !fml.Unknown1.Equals(other.Unknown1) {
+		return false
+	}
+
+	if !fml.MiiList.Equals(other.MiiList) {
+		return false
+	}
+
+	return fml.Unknown2.Equals(other.Unknown2)
+}
+
+// CopyRef copies the current value of the FriendMiiList
+// and returns a pointer to the new copy
+func (fml FriendMiiList) CopyRef() types.RVTypePtr {
+	copied := fml.Copy().(FriendMiiList)
+	return &copied
+}
+
+// Deref takes a pointer to the FriendMiiList
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (fml *FriendMiiList) Deref() types.RVType {
+	return *fml
+}
+
+// String returns the string representation of the FriendMiiList
+func (fml FriendMiiList) String() string {
+	return fml.FormatToString(0)
+}
+
+// FormatToString pretty-prints the FriendMiiList using the provided indentation level
+func (fml FriendMiiList) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("FriendMiiList{\n")
+	fmt.Fprintf(&b, "%sData (parent): %s,\n", indentationValues, fml.Data.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sUnknown1: %s,\n", indentationValues, fml.Unknown1)
+	fmt.Fprintf(&b, "%sMiiList: %s,\n", indentationValues, fml.MiiList.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sUnknown2: %s,\n", indentationValues, fml.Unknown2.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewFriendMiiList returns a new FriendMiiList
+func NewFriendMiiList() FriendMiiList {
+	return FriendMiiList{
+		Data:     types.NewData(),
+		Unknown1: types.NewUInt32(0),
+		MiiList:  NewMiiList(),
+		Unknown2: types.NewDateTime(0),
+	}
+
+}

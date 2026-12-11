@@ -1,0 +1,120 @@
+// Package types implements all the types used by the Friends3DS protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// PlayedGame is a type within the Friends3DS protocol
+type PlayedGame struct {
+	types.Structure
+	GameKey GameKey
+	Unknown types.DateTime
+}
+
+// WriteTo writes the PlayedGame to the given writable
+func (pg PlayedGame) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	pg.GameKey.WriteTo(contentWritable)
+	pg.Unknown.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	pg.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the PlayedGame from the given readable
+func (pg *PlayedGame) ExtractFrom(readable types.Readable) error {
+	if err := pg.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PlayedGame header. %s", err.Error())
+	}
+
+	if err := pg.GameKey.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PlayedGame.GameKey. %s", err.Error())
+	}
+
+	if err := pg.Unknown.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract PlayedGame.Unknown. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of PlayedGame
+func (pg PlayedGame) Copy() types.RVType {
+	copied := NewPlayedGame()
+
+	copied.StructureVersion = pg.StructureVersion
+	copied.GameKey = pg.GameKey.Copy().(GameKey)
+	copied.Unknown = pg.Unknown.Copy().(types.DateTime)
+
+	return copied
+}
+
+// Equals checks if the given PlayedGame contains the same data as the current PlayedGame
+func (pg PlayedGame) Equals(o types.RVType) bool {
+	if _, ok := o.(PlayedGame); !ok {
+		return false
+	}
+
+	other := o.(PlayedGame)
+
+	if pg.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !pg.GameKey.Equals(other.GameKey) {
+		return false
+	}
+
+	return pg.Unknown.Equals(other.Unknown)
+}
+
+// CopyRef copies the current value of the PlayedGame
+// and returns a pointer to the new copy
+func (pg PlayedGame) CopyRef() types.RVTypePtr {
+	copied := pg.Copy().(PlayedGame)
+	return &copied
+}
+
+// Deref takes a pointer to the PlayedGame
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (pg *PlayedGame) Deref() types.RVType {
+	return *pg
+}
+
+// String returns the string representation of the PlayedGame
+func (pg PlayedGame) String() string {
+	return pg.FormatToString(0)
+}
+
+// FormatToString pretty-prints the PlayedGame using the provided indentation level
+func (pg PlayedGame) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("PlayedGame{\n")
+	fmt.Fprintf(&b, "%sGameKey: %s,\n", indentationValues, pg.GameKey.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sUnknown: %s,\n", indentationValues, pg.Unknown.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewPlayedGame returns a new PlayedGame
+func NewPlayedGame() PlayedGame {
+	return PlayedGame{
+		GameKey: NewGameKey(),
+		Unknown: types.NewDateTime(0),
+	}
+
+}

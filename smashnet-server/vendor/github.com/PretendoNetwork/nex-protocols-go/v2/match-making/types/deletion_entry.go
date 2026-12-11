@@ -1,0 +1,133 @@
+// Package types implements all the types used by the Matchmaking protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// DeletionEntry is a type within the Matchmaking protocol
+type DeletionEntry struct {
+	types.Structure
+	IDGathering types.UInt32
+	PID         types.PID
+	UIReason    types.UInt32
+}
+
+// WriteTo writes the DeletionEntry to the given writable
+func (de DeletionEntry) WriteTo(writable types.Writable) {
+	contentWritable := writable.CopyNew()
+
+	de.IDGathering.WriteTo(contentWritable)
+	de.PID.WriteTo(contentWritable)
+	de.UIReason.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	de.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the DeletionEntry from the given readable
+func (de *DeletionEntry) ExtractFrom(readable types.Readable) error {
+	if err := de.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract DeletionEntry header. %s", err.Error())
+	}
+
+	if err := de.IDGathering.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract DeletionEntry.IDGathering. %s", err.Error())
+	}
+
+	if err := de.PID.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract DeletionEntry.PID. %s", err.Error())
+	}
+
+	if err := de.UIReason.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract DeletionEntry.UIReason. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of DeletionEntry
+func (de DeletionEntry) Copy() types.RVType {
+	copied := NewDeletionEntry()
+
+	copied.StructureVersion = de.StructureVersion
+	copied.IDGathering = de.IDGathering.Copy().(types.UInt32)
+	copied.PID = de.PID.Copy().(types.PID)
+	copied.UIReason = de.UIReason.Copy().(types.UInt32)
+
+	return copied
+}
+
+// Equals checks if the given DeletionEntry contains the same data as the current DeletionEntry
+func (de DeletionEntry) Equals(o types.RVType) bool {
+	if _, ok := o.(DeletionEntry); !ok {
+		return false
+	}
+
+	other := o.(DeletionEntry)
+
+	if de.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !de.IDGathering.Equals(other.IDGathering) {
+		return false
+	}
+
+	if !de.PID.Equals(other.PID) {
+		return false
+	}
+
+	return de.UIReason.Equals(other.UIReason)
+}
+
+// CopyRef copies the current value of the DeletionEntry
+// and returns a pointer to the new copy
+func (de DeletionEntry) CopyRef() types.RVTypePtr {
+	copied := de.Copy().(DeletionEntry)
+	return &copied
+}
+
+// Deref takes a pointer to the DeletionEntry
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (de *DeletionEntry) Deref() types.RVType {
+	return *de
+}
+
+// String returns the string representation of the DeletionEntry
+func (de DeletionEntry) String() string {
+	return de.FormatToString(0)
+}
+
+// FormatToString pretty-prints the DeletionEntry using the provided indentation level
+func (de DeletionEntry) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("DeletionEntry{\n")
+	fmt.Fprintf(&b, "%sIDGathering: %s,\n", indentationValues, de.IDGathering)
+	fmt.Fprintf(&b, "%sPID: %s,\n", indentationValues, de.PID.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sUIReason: %s,\n", indentationValues, de.UIReason)
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewDeletionEntry returns a new DeletionEntry
+func NewDeletionEntry() DeletionEntry {
+	return DeletionEntry{
+		IDGathering: types.NewUInt32(0),
+		PID:         types.NewPID(0),
+		UIReason:    types.NewUInt32(0),
+	}
+
+}

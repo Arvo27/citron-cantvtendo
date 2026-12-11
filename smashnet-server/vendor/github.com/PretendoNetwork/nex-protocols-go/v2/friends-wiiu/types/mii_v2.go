@@ -1,0 +1,173 @@
+// Package types implements all the types used by the FriendsWiiU protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// MiiV2 is a type within the FriendsWiiU protocol
+type MiiV2 struct {
+	types.Structure
+	types.Data
+	Name     types.String
+	Unknown1 types.UInt8
+	Unknown2 types.UInt8
+	MiiData  types.Buffer
+	Datetime types.DateTime
+}
+
+// WriteTo writes the MiiV2 to the given writable
+func (mv MiiV2) WriteTo(writable types.Writable) {
+	mv.Data.WriteTo(writable)
+
+	contentWritable := writable.CopyNew()
+
+	mv.Name.WriteTo(contentWritable)
+	mv.Unknown1.WriteTo(contentWritable)
+	mv.Unknown2.WriteTo(contentWritable)
+	mv.MiiData.WriteTo(contentWritable)
+	mv.Datetime.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	mv.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the MiiV2 from the given readable
+func (mv *MiiV2) ExtractFrom(readable types.Readable) error {
+	if err := mv.Data.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract MiiV2.Data. %s", err.Error())
+	}
+
+	if err := mv.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract MiiV2 header. %s", err.Error())
+	}
+
+	if err := mv.Name.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract MiiV2.Name. %s", err.Error())
+	}
+
+	if err := mv.Unknown1.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract MiiV2.Unknown1. %s", err.Error())
+	}
+
+	if err := mv.Unknown2.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract MiiV2.Unknown2. %s", err.Error())
+	}
+
+	if err := mv.MiiData.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract MiiV2.MiiData. %s", err.Error())
+	}
+
+	if err := mv.Datetime.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract MiiV2.Datetime. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of MiiV2
+func (mv MiiV2) Copy() types.RVType {
+	copied := NewMiiV2()
+
+	copied.StructureVersion = mv.StructureVersion
+	copied.Data = mv.Data.Copy().(types.Data)
+	copied.Name = mv.Name.Copy().(types.String)
+	copied.Unknown1 = mv.Unknown1.Copy().(types.UInt8)
+	copied.Unknown2 = mv.Unknown2.Copy().(types.UInt8)
+	copied.MiiData = mv.MiiData.Copy().(types.Buffer)
+	copied.Datetime = mv.Datetime.Copy().(types.DateTime)
+
+	return copied
+}
+
+// Equals checks if the given MiiV2 contains the same data as the current MiiV2
+func (mv MiiV2) Equals(o types.RVType) bool {
+	if _, ok := o.(MiiV2); !ok {
+		return false
+	}
+
+	other := o.(MiiV2)
+
+	if mv.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !mv.Data.Equals(other.Data) {
+		return false
+	}
+
+	if !mv.Name.Equals(other.Name) {
+		return false
+	}
+
+	if !mv.Unknown1.Equals(other.Unknown1) {
+		return false
+	}
+
+	if !mv.Unknown2.Equals(other.Unknown2) {
+		return false
+	}
+
+	if !mv.MiiData.Equals(other.MiiData) {
+		return false
+	}
+
+	return mv.Datetime.Equals(other.Datetime)
+}
+
+// CopyRef copies the current value of the MiiV2
+// and returns a pointer to the new copy
+func (mv MiiV2) CopyRef() types.RVTypePtr {
+	copied := mv.Copy().(MiiV2)
+	return &copied
+}
+
+// Deref takes a pointer to the MiiV2
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (mv *MiiV2) Deref() types.RVType {
+	return *mv
+}
+
+// String returns the string representation of the MiiV2
+func (mv MiiV2) String() string {
+	return mv.FormatToString(0)
+}
+
+// FormatToString pretty-prints the MiiV2 using the provided indentation level
+func (mv MiiV2) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("MiiV2{\n")
+	fmt.Fprintf(&b, "%sData (parent): %s,\n", indentationValues, mv.Data.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sName: %s,\n", indentationValues, mv.Name)
+	fmt.Fprintf(&b, "%sUnknown1: %s,\n", indentationValues, mv.Unknown1)
+	fmt.Fprintf(&b, "%sUnknown2: %s,\n", indentationValues, mv.Unknown2)
+	fmt.Fprintf(&b, "%sMiiData: %s,\n", indentationValues, mv.MiiData)
+	fmt.Fprintf(&b, "%sDatetime: %s,\n", indentationValues, mv.Datetime.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewMiiV2 returns a new MiiV2
+func NewMiiV2() MiiV2 {
+	return MiiV2{
+		Data:     types.NewData(),
+		Name:     types.NewString(""),
+		Unknown1: types.NewUInt8(0),
+		Unknown2: types.NewUInt8(0),
+		MiiData:  types.NewBuffer(nil),
+		Datetime: types.NewDateTime(0),
+	}
+
+}

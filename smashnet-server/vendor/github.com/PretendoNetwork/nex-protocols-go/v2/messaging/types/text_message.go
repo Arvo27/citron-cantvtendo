@@ -1,0 +1,131 @@
+// Package types implements all the types used by the MessageDelivery protocol
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/PretendoNetwork/nex-go/v2/types"
+)
+
+// TextMessage is a type within the MessageDelivery protocol
+type TextMessage struct {
+	types.Structure
+	UserMessage
+	StrTextBody types.String
+}
+
+// ObjectID returns the object identifier of the type
+func (tm TextMessage) ObjectID() types.RVType {
+	return tm.DataObjectID()
+}
+
+// DataObjectID returns the object identifier of the type embedding Data
+func (tm TextMessage) DataObjectID() types.RVType {
+	return types.NewString("TextMessage")
+}
+
+// WriteTo writes the TextMessage to the given writable
+func (tm TextMessage) WriteTo(writable types.Writable) {
+	tm.UserMessage.WriteTo(writable)
+
+	contentWritable := writable.CopyNew()
+
+	tm.StrTextBody.WriteTo(contentWritable)
+
+	content := contentWritable.Bytes()
+
+	tm.WriteHeaderTo(writable, uint32(len(content)))
+
+	writable.Write(content)
+}
+
+// ExtractFrom extracts the TextMessage from the given readable
+func (tm *TextMessage) ExtractFrom(readable types.Readable) error {
+	if err := tm.UserMessage.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract TextMessage.UserMessage. %s", err.Error())
+	}
+
+	if err := tm.ExtractHeaderFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract TextMessage header. %s", err.Error())
+	}
+
+	if err := tm.StrTextBody.ExtractFrom(readable); err != nil {
+		return fmt.Errorf("failed to extract TextMessage.StrTextBody. %s", err.Error())
+	}
+
+	return nil
+}
+
+// Copy returns a new copied instance of TextMessage
+func (tm TextMessage) Copy() types.RVType {
+	copied := NewTextMessage()
+
+	copied.StructureVersion = tm.StructureVersion
+	copied.UserMessage = tm.UserMessage.Copy().(UserMessage)
+	copied.StrTextBody = tm.StrTextBody.Copy().(types.String)
+
+	return copied
+}
+
+// Equals checks if the given TextMessage contains the same data as the current TextMessage
+func (tm TextMessage) Equals(o types.RVType) bool {
+	if _, ok := o.(TextMessage); !ok {
+		return false
+	}
+
+	other := o.(TextMessage)
+
+	if tm.StructureVersion != other.StructureVersion {
+		return false
+	}
+
+	if !tm.UserMessage.Equals(other.UserMessage) {
+		return false
+	}
+
+	return tm.StrTextBody.Equals(other.StrTextBody)
+}
+
+// CopyRef copies the current value of the TextMessage
+// and returns a pointer to the new copy
+func (tm TextMessage) CopyRef() types.RVTypePtr {
+	copied := tm.Copy().(TextMessage)
+	return &copied
+}
+
+// Deref takes a pointer to the TextMessage
+// and dereferences it to the raw value.
+// Only useful when working with an instance of RVTypePtr
+func (tm *TextMessage) Deref() types.RVType {
+	return *tm
+}
+
+// String returns the string representation of the TextMessage
+func (tm TextMessage) String() string {
+	return tm.FormatToString(0)
+}
+
+// FormatToString pretty-prints the TextMessage using the provided indentation level
+func (tm TextMessage) FormatToString(indentationLevel int) string {
+	indentationValues := strings.Repeat("\t", indentationLevel+1)
+	indentationEnd := strings.Repeat("\t", indentationLevel)
+
+	var b strings.Builder
+
+	b.WriteString("TextMessage{\n")
+	fmt.Fprintf(&b, "%sUserMessage (parent): %s,\n", indentationValues, tm.UserMessage.FormatToString(indentationLevel+1))
+	fmt.Fprintf(&b, "%sStrTextBody: %s,\n", indentationValues, tm.StrTextBody)
+	fmt.Fprintf(&b, "%s}", indentationEnd)
+
+	return b.String()
+}
+
+// NewTextMessage returns a new TextMessage
+func NewTextMessage() TextMessage {
+	return TextMessage{
+		UserMessage: NewUserMessage(),
+		StrTextBody: types.NewString(""),
+	}
+
+}
