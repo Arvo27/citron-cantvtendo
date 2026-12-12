@@ -71,6 +71,7 @@ func (ns *natSockets) serve(conn, otherPort *net.UDPConn) {
 			continue
 		}
 		if n != 16 {
+			logf("NAT", "Mensaje de %d bytes (se esperaban 16) desde %s, ignorado", n, maskIP(addr.IP))
 			continue
 		}
 		msgType := binary.BigEndian.Uint32(buf[0:4])
@@ -97,13 +98,13 @@ func (ns *natSockets) serve(conn, otherPort *net.UDPConn) {
 			logf("NAT", "Tipo de mensaje desconocido %d desde %s", msgType, maskIP(ip4))
 			continue
 		}
+		local := conn.LocalAddr().(*net.UDPAddr).Port
 		if out == nil {
+			logf("NAT", "Tipo %d recibido en el puerto %d desde %s: sin respuesta (necesita IP secundaria)", msgType, local, maskIP(ip4))
 			continue
 		}
 		out.WriteToUDP(reply, addr)
-		if msgType == 1 {
-			logf("NAT", "Prueba de NAT de un jugador (%s)", maskIP(ip4))
-		}
+		logf("NAT", "Tipo %d recibido en el puerto %d desde %s → respondido desde el puerto %d", msgType, local, maskIP(ip4), out.LocalAddr().(*net.UDPAddr).Port)
 	}
 }
 
