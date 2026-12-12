@@ -699,7 +699,7 @@ func newArenaCodeLocked() string {
 // right after setting up a new arena. Its reply format is unknown, so by default it keeps
 // answering NotImplemented (which Smash tolerates). With -prueba-id it answers the arena ID
 // as a String, to test whether this is where Smash takes the code it shows.
-var answer55WithCode bool
+var answer55Mode string // "", "texto", "u32", "u64"
 
 func mmSSBU55(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
 	in := streamIn(ep, params)
@@ -715,12 +715,19 @@ func mmSSBU55(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) 
 		code = string(a.session.CodeWord)
 	}
 	mmMu.Unlock()
-	if !answer55WithCode || a == nil {
+	if answer55Mode == "" || a == nil {
 		logf("SALA", "Smash pide el método 55 de la sala %d (sin respuesta conocida todavía)", gid)
 		return nil, nex.ResultCodes.Core.NotImplemented
 	}
-	logf("SALA", "Método 55 de la sala %d: respondo con el ID %s (modo -prueba-id)", gid, code)
 	out := streamOut(ep)
-	types.NewString(code).WriteTo(out)
+	switch answer55Mode {
+	case "u32":
+		out.WriteUInt32LE(gid)
+	case "u64":
+		out.WriteUInt64LE(uint64(gid))
+	default:
+		types.NewString(code).WriteTo(out)
+	}
+	logf("SALA", "Método 55 de la sala %d: respondo en modo %q (ID %s, número %d)", gid, answer55Mode, code, gid)
 	return out.Bytes(), 0
 }

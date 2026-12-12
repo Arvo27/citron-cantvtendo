@@ -46,7 +46,7 @@ func main() {
 	flag.StringVar(&cfg.DataDir, "data", "smashnet-data", "carpeta de datos (cuentas, certificados, logs)")
 	flag.BoolVar(&cfg.NoNATCheck, "no-natcheck", false, "no arrancar el servidor de prueba de NAT")
 	flag.BoolVar(&cfg.VerboseRMC, "verbose", false, "registrar el contenido completo de cada llamada")
-	flag.BoolVar(&answer55WithCode, "prueba-id", false, "prueba: responder el método 55 de Smash con el ID de la sala")
+	flag.StringVar(&answer55Mode, "prueba-id", "", "prueba: responder el método 55 de Smash (texto, u32 o u64)")
 	flag.Parse()
 
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
