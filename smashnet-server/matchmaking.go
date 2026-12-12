@@ -63,6 +63,7 @@ func init() {
 	add(protoMatchmakeExtension, 31, mmGetSimplePlayingSession)
 	add(protoMatchmakeExtension, 34, mmUpdateProgressScore)
 	add(protoMatchmakeExtension, 41, mmFindMatchmakeSessionByGatheringIDDetail)
+	add(protoMatchmakeExtension, 52, mmBrowseMatchmakeSessionNoHolderNoResultRange)
 	add(protoMatchmakeExtension, 55, mmSSBU55)
 
 	// ---------------- MatchMaking (21)
@@ -397,14 +398,58 @@ func mmBrowseMatchmakeSession(ep *nex.PRUDPEndPoint, packet nex.PacketInterface,
 	if err := rr.ExtractFrom(in); err != nil {
 		rr.Length = types.NewUInt32(100)
 	}
-	pid := callerPID(packet)
-	code := strings.ToUpper(strings.TrimSpace(string(criteria.CodeWord)))
+	sessions := browseArenas(callerPID(packet), criteria, uint32(rr.Offset), uint32(rr.Length))
 
-	mmMu.Lock()
 	// Each result is wrapped in a GatheringHolder (AnyDataHolder), as NEX expects.
 	result := types.NewList[mm_types.GatheringHolder]()
+	for _, snap := range sessions {
+		holder := mm_types.NewGatheringHolder()
+		holder.Object = snap.Copy().(mm_types.GatheringInterface)
+		result = append(result, holder)
+	}
+	out := streamOut(ep)
+	result.WriteTo(out)
+	return out.Bytes(), 0
+}
+
+// MatchmakeExtension 52: BrowseMatchmakeSessionNoHolderNoResultRange. Smash uses it for
+// "Browse public arenas": only the search criteria in, a plain List<MatchmakeSession> out.
+func mmBrowseMatchmakeSessionNoHolderNoResultRange(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	criteria := mm_types.NewMatchmakeSessionSearchCriteria()
+	if err := criteria.ExtractFrom(streamIn(ep, params)); err != nil {
+		dumpParams("BrowseMatchmakeSessionNoHolderNoResultRange", params, err)
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	offset, length := uint32(0), uint32(100)
+	if criteria.ResultRange.Length > 0 {
+		offset, length = uint32(criteria.ResultRange.Offset), uint32(criteria.ResultRange.Length)
+	}
+	sessions := browseArenas(callerPID(packet), criteria, offset, length)
+	result := types.NewList[mm_types.MatchmakeSession]()
+	result = append(result, sessions...)
+	out := streamOut(ep)
+	result.WriteTo(out)
+	return out.Bytes(), 0
+}
+
+// browseArenas returns copies of the arenas a player may join that match the criteria.
+// Only the arena ID (codeword) and the "no password" option are honoured for now.
+func browseArenas(pid uint64, criteria mm_types.MatchmakeSessionSearchCriteria, offset, length uint32) []mm_types.MatchmakeSession {
+	code := strings.ToUpper(strings.TrimSpace(string(criteria.CodeWord)))
+	if length == 0 || length > 100 {
+		length = 100
+	}
+
+	mmMu.Lock()
+	gids := make([]uint32, 0, len(arenas))
+	for gid := range arenas {
+		gids = append(gids, gid)
+	}
+	slices.Sort(gids)
+	var found []mm_types.MatchmakeSession
 	skipped := uint32(0)
-	for _, a := range arenas {
+	for _, gid := range gids {
+		a := arenas[gid]
 		if code != "" && strings.ToUpper(string(a.session.CodeWord)) != code {
 			continue
 		}
@@ -414,30 +459,26 @@ func mmBrowseMatchmakeSession(ep *nex.PRUDPEndPoint, packet nex.PacketInterface,
 		if bool(criteria.ExcludeUserPasswordSet) && bool(a.session.UserPasswordEnabled) {
 			continue
 		}
-		if skipped < uint32(rr.Offset) {
+		if skipped < offset {
 			skipped++
 			continue
 		}
-		if uint32(len(result)) >= uint32(rr.Length) {
+		if uint32(len(found)) >= length {
 			break
 		}
 		snap := a.snapshot()
 		snap.SessionKey = types.NewBuffer(nil) // never leak the key or password in searches
 		snap.UserPassword = types.NewString("")
-		holder := mm_types.NewGatheringHolder()
-		holder.Object = snap.Copy().(mm_types.GatheringInterface)
-		result = append(result, holder)
+		found = append(found, snap)
 	}
 	mmMu.Unlock()
 
 	if code != "" {
-		logf("SALA", "%s busca la sala con ID %s: %d encontrada(s)", pidString(pid), code, len(result))
+		logf("SALA", "%s busca la sala con ID %s: %d encontrada(s)", pidString(pid), code, len(found))
 	} else {
-		logf("SALA", "%s busca salas: %d encontradas", pidString(pid), len(result))
+		logf("SALA", "%s busca salas: %d encontradas", pidString(pid), len(found))
 	}
-	out := streamOut(ep)
-	result.WriteTo(out)
-	return out.Bytes(), 0
+	return found
 }
 
 func mmFindMatchmakeSessionByGatheringIDDetail(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {

@@ -63,6 +63,10 @@ async def main():
             c2.codeword = created.codeword.lower()
             assert len(await mB.browse_matchmake_session(c2, common.ResultRange(0, 10))) == 1
             print("   búsqueda por ID ✔")
+            c3 = matchmaking.MatchmakeSessionSearchCriteria(); c3.range = common.ResultRange(0, 50); c3.game_mode = "2"
+            nh = await mB.browse_matchmake_session_no_holder_no_result_range(c3)
+            assert len(nh) == 1 and nh[0].id == created.id, nh
+            print("   búsqueda pública (método 52, la de Smash) ✔", nh[0].id)
             crit = matchmaking.MatchmakeSessionSearchCriteria(); crit.range = common.ResultRange(0, 10)
             found = await mB.browse_matchmake_session(crit, common.ResultRange(0, 10))
             print(f"2) B ve {len(found)} sala(s): {[s.id for s in found]}")
