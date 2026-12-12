@@ -18,9 +18,10 @@ IFACE=$(ip -4 route show default | awk '{print $5; exit}')
 [[ -n "$IFACE" ]] || { echo "No encuentro la tarjeta de red principal."; exit 1; }
 echo "==> Tarjeta de red: $IFACE"
 
-if ! ip -4 addr show dev "$IFACE" | grep -qw "$IP1"; then
+ADDRS=$(ip -4 addr show dev "$IFACE")
+if ! grep -qwF "$IP1" <<<"$ADDRS"; then
   echo "AVISO: la IP principal $IP1 no aparece en $IFACE. ¿Seguro que es la de este servidor?"
-  ip -4 addr show dev "$IFACE"
+  echo "$ADDRS"
   read -r -p "¿Continuar de todos modos? (s/N) " r; [[ "$r" == "s" || "$r" == "S" ]] || exit 1
 fi
 
