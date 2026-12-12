@@ -104,6 +104,7 @@ func startNEX(certFile, keyFile string) {
 	authEndpoint.EnableVerboseRMC(cfg.VerboseRMC)
 	secureEndpoint.EnableVerboseRMC(cfg.VerboseRMC)
 
+	nex.WebSocketLog = func(format string, args ...any) { logf("WS", format, args...) }
 	logf("INFO", "NEX (WebSocket+TLS) escuchando en el puerto %d", cfg.NEXPort)
 	nexServer.ListenWebSocketSecure(cfg.NEXPort, certFile, keyFile)
 }

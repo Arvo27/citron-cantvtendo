@@ -81,6 +81,7 @@ func main() {
 		startNATCheck(cfg.PublicIP, cfg.SecondaryIP)
 	}
 
+	startConnTest(80)
 	go startNEX(certFile, keyFile)
 
 	logf("INFO", "Listo. Esperando jugadores. Ctrl+C para cerrar.")

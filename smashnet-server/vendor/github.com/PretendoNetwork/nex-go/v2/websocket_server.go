@@ -1,8 +1,12 @@
 package nex
 
 import (
+	"crypto/tls"
 	"fmt"
+	"log"
+	"net"
 	"net/http"
+	"strings"
 
 	"github.com/lxzan/gws"
 )
@@ -63,26 +67,61 @@ type WebSocketServer struct {
 }
 
 func (ws *WebSocketServer) init() {
-	ws.upgrader = gws.NewUpgrader(&wsEventHandler{
+	handler := &wsEventHandler{
 		prudpServer: ws.prudpServer,
-	}, &gws.ServerOption{
-		ParallelEnabled: true,         // * Parallel message processing
-		Recovery:        gws.Recovery, // * Exception recovery
-		ReadBufferSize:  64000,
-		WriteBufferSize: 64000,
-	})
+	}
+	baseOption := func() *gws.ServerOption {
+		return &gws.ServerOption{
+			ParallelEnabled: true,         // * Parallel message processing
+			Recovery:        gws.Recovery, // * Exception recovery
+			ReadBufferSize:  64000,
+			WriteBufferSize: 64000,
+		}
+	}
+
+	// [SmashNet] Switch NEX clients open the WebSocket with "Sec-WebSocket-Protocol: NEX"
+	// and, per RFC 6455, drop the connection if the server doesn't echo it back.
+	// Use a NEX-negotiating upgrader when the client asks for it, a plain one otherwise.
+	nexOption := baseOption()
+	nexOption.SubProtocols = []string{"NEX"}
+	ws.upgrader = gws.NewUpgrader(handler, baseOption())
+	nexUpgrader := gws.NewUpgrader(handler, nexOption)
 
 	ws.mux = http.NewServeMux()
 	ws.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		socket, err := ws.upgrader.Upgrade(w, r)
+		protocols := r.Header.Get("Sec-WebSocket-Protocol")
+		WebSocketLog("Conexión HTTP %s %s desde %s (Host=%q, Upgrade=%q, Protocol=%q)",
+			r.Method, r.URL.Path, r.RemoteAddr, r.Host, r.Header.Get("Upgrade"), protocols)
+
+		upgrader := ws.upgrader
+		if strings.Contains(protocols, "NEX") {
+			upgrader = nexUpgrader
+		}
+
+		socket, err := upgrader.Upgrade(w, r)
 		if err != nil {
+			WebSocketLog("WebSocket rechazado (%s): %v", r.RemoteAddr, err)
 			return
 		}
+		WebSocketLog("WebSocket abierto con %s", r.RemoteAddr)
 
 		go func() {
 			socket.ReadLoop() // * Blocking prevents the context from being GC
 		}()
 	})
+}
+
+// WebSocketLog is called for WebSocket/TLS events. [SmashNet] Replace it to route the
+// messages to the application log.
+var WebSocketLog = func(format string, args ...any) {
+	logger.Info(fmt.Sprintf(format, args...))
+}
+
+type wsErrorWriter struct{}
+
+func (wsErrorWriter) Write(p []byte) (int, error) {
+	WebSocketLog("%s", strings.TrimSpace(string(p)))
+	return len(p), nil
 }
 
 func (ws *WebSocketServer) listen(port int) {
@@ -97,7 +136,20 @@ func (ws *WebSocketServer) listen(port int) {
 func (ws *WebSocketServer) listenSecure(port int, certFile, keyFile string) {
 	ws.init()
 
-	err := http.ListenAndServeTLS(fmt.Sprintf(":%d", port), certFile, keyFile, ws.mux)
+	server := &http.Server{
+		Addr:     fmt.Sprintf(":%d", port),
+		Handler:  ws.mux,
+		ErrorLog: log.New(wsErrorWriter{}, "", 0), // * TLS handshake errors, etc.
+		// * NEX speaks HTTP/1.1 WebSocket; never negotiate h2 (it breaks the Upgrade)
+		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
+		ConnState: func(c net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				WebSocketLog("Nueva conexión TCP desde %s", c.RemoteAddr())
+			}
+		},
+	}
+
+	err := server.ListenAndServeTLS(certFile, keyFile)
 	if err != nil {
 		panic(err)
 	}

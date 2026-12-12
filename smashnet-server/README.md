@@ -3,7 +3,7 @@
 Servidor online alternativo para **Super Smash Bros. Ultimate** (versión 13.0.5), pensado para
 el emulador Citron de este repositorio. Sustituye a los servidores NEX de Nintendo / Nextendo.
 
-> Estado: **versión 0.1 (pruebas)**. Funcionan el login con cuenta automática, la conexión
+> Estado: **versión 0.2 (pruebas)**. Funcionan el login con cuenta automática, la conexión
 > segura, el registro y la prueba de NAT. Las **salas todavía no**: todo lo que el juego pida
 > y no esté implementado se apunta en el log como `[FALTA]`, para implementarlo después.
 
@@ -21,7 +21,7 @@ smashnet-server -public-ip TU.IP.PUBLICA
 | `-data` | Carpeta de datos: cuentas, certificado y logs (por defecto `smashnet-data`) |
 | `-verbose` | Registra el contenido completo de cada llamada (para depurar) |
 
-Puertos que hay que abrir: **TCP 443** (NEX) y **UDP 10025 y 10125** (prueba de NAT).
+Puertos que hay que abrir: **TCP 443** (NEX), **TCP 80** (prueba de conexión) y **UDP 10025 y 10125** (prueba de NAT).
 
 En el emulador: **Emulación → Configurar → Red**, pon la IP del servidor en los dos campos de
 Nextendo (servidor y NAT) y activa la redirección en el menú **NexTendo**.
@@ -33,6 +33,12 @@ Nextendo (servidor y NAT) y activa la redirección en el menú **NexTendo**.
 3. Recibe un ticket Kerberos y entra al servidor seguro (mismo puerto, `sid=2`).
 4. Registra sus direcciones y hace la prueba de NAT.
 5. (Pendiente) Salas y emparejamiento: `MatchmakeExtension` y métodos propios de Smash.
+
+## Parche en `vendor/` de nex-go
+
+`vendor/github.com/PretendoNetwork/nex-go/v2/websocket_server.go` está modificado: confirma el
+subprotocolo WebSocket `NEX` (los clientes de Switch lo exigen), nunca negocia HTTP/2 y registra
+las conexiones y errores TLS/WebSocket. No ejecutes `go mod vendor` sin volver a aplicarlo.
 
 ## Compilar
 
@@ -50,6 +56,7 @@ go build -mod=vendor -o smashnet-server .
 ```
 python3 tests/test_login.py
 python3 tests/test_register_nat.py
+python3 tests/test_ws_subprotocol.py
 ```
 
 ## Licencia
