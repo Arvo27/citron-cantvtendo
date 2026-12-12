@@ -91,6 +91,24 @@ func startNEX(certFile, keyFile string) {
 	scCommon.EnableInsecureRegister()
 	// The login itself was already validated by the Kerberos ticket on connect.
 	scCommon.ValidateLoginData = func(pid types.PID, loginData types.DataHolder) *nex.Error { return nil }
+	logURLs := func(packet nex.PacketInterface, urls types.List[types.StationURL]) {
+		for _, u := range urls {
+			natf, _ := u.NATFiltering()
+			natm, _ := u.NATMapping()
+			typ, _ := u.Type()
+			logf("SECURE", "  %s declara su dirección: tipo=%d natf=%d natm=%d público=%v", senderPID(packet), typ, natf, natm, u.IsPublic())
+		}
+		if len(urls) == 0 {
+			logf("SECURE", "  %s se registró SIN direcciones", senderPID(packet))
+		}
+	}
+	scCommon.OnAfterRegister = logURLs
+	scCommon.OnAfterRegisterEx = func(packet nex.PacketInterface, urls types.List[types.StationURL], _ types.DataHolder) { logURLs(packet, urls) }
+	scCommon.OnAfterReplaceURL = func(packet nex.PacketInterface, target types.StationURL, url types.StationURL) {
+		natf, _ := url.NATFiltering()
+		natm, _ := url.NATMapping()
+		logf("SECURE", "  %s actualiza su dirección (ReplaceURL): natf=%d natm=%d", senderPID(packet), natf, natm)
+	}
 
 	nt := nat_traversal.NewProtocol()
 	secureEndpoint.RegisterServiceProtocol(nt)
