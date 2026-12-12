@@ -274,7 +274,24 @@ func mmCreateMatchmakeSessionWithParam(ep *nex.PRUDPEndPoint, packet nex.PacketI
 	mmMu.Lock()
 	arenas[gid] = a
 	snap := a.snapshot()
+	everyone := slices.Clone(a.participants)
+	notifyAll := notifyAllParticipants(a)
 	mmMu.Unlock()
+
+	// With NotifyParticipationEventsToAllParticipants(Reproducibly) — Smash uses 0x800 — the
+	// creator itself must get a "participate" event for its own entry (as Pretendo does).
+	// Smash waits ~10 s for it after creating an arena and gives up otherwise. Sent just
+	// after the RMC response so the client already knows the gathering ID.
+	if notifyAll {
+		joinMsg := string(param.JoinMessage)
+		go func() {
+			time.Sleep(150 * time.Millisecond)
+			for _, p := range everyone {
+				sendNotification(ep, participationEvent(pid, notif_constants.ParticipationEventsParticipate, gid, p, joinMsg, len(everyone)), everyone)
+			}
+			logf("SALA", "Sala %d: aviso de entrada enviado al creador", gid)
+		}()
+	}
 
 	logf("SALA", "¡Sala %d creada por %s! modo=%d máx=%d abierta=%v contraseña=%v",
 		gid, pidString(pid), s.GameMode, s.MaximumParticipants, bool(s.OpenParticipation), bool(s.UserPasswordEnabled))

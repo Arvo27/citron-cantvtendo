@@ -44,12 +44,17 @@ async def main():
             p = matchmaking.CreateMatchmakeSessionParam()
             p.session.min_participants = 2; p.session.max_participants = 4
             p.session.game_mode = 2; p.session.description = "Stock - 7:00"
+            p.session.flags = 0xA00  # como Smash: ChangeOwnerByOtherHost | NotifyParticipationEventsToAllParticipantsReproducibly
             p.additional_participants = []; p.gid_for_participation_check = 0
             p.options = 0; p.join_message = ""; p.num_participants = 1
             created = await mA.create_matchmake_session_with_param(p)
             gid = created.id
             print(f"1) A creó la sala {gid}: dueño={created.owner == PID_A} jugadores={created.num_participants} clave={len(created.session_key)}B")
             assert created.owner == PID_A and created.num_participants == 1
+            with anyio.fail_after(3):
+                await nA.ev.wait()
+            print("   A recibió el aviso de su propia entrada (lo que esperaba Smash) ✔")
+            nA.ev = anyio.Event()
 
             # 2) B busca salas y consulta la de A
             crit = matchmaking.MatchmakeSessionSearchCriteria(); crit.range = common.ResultRange(0, 10)
