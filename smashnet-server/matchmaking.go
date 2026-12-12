@@ -1,0 +1,638 @@
+package main
+
+// In-memory matchmaking (Battle Arenas / "salas").
+//
+// Gatherings live only in memory: they disappear when the server restarts, which is fine for
+// arenas (Nintendo's own ones die with the host anyway). The behaviour follows
+// PretendoNetwork/nex-protocols-common-go (AGPL-3.0) — session creation, joins, participation
+// notifications — re-implemented without a database.
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/PretendoNetwork/nex-go/v2"
+	"github.com/PretendoNetwork/nex-go/v2/constants"
+	"github.com/PretendoNetwork/nex-go/v2/types"
+	mm_constants "github.com/PretendoNetwork/nex-protocols-go/v2/match-making/constants"
+	mm_types "github.com/PretendoNetwork/nex-protocols-go/v2/match-making/types"
+	notifications "github.com/PretendoNetwork/nex-protocols-go/v2/notifications"
+	notif_constants "github.com/PretendoNetwork/nex-protocols-go/v2/notifications/constants"
+	notif_types "github.com/PretendoNetwork/nex-protocols-go/v2/notifications/types"
+)
+
+const (
+	protoMatchMaking        = 21
+	protoMatchMakingExt     = 50
+	protoMatchmakeExtension = 109
+)
+
+type arena struct {
+	session      mm_types.MatchmakeSession
+	participants []uint64 // in join order; the first one is the original creator
+}
+
+var (
+	mmMu        sync.Mutex
+	arenas      = map[uint32]*arena{}
+	nextGID     atomic.Uint32
+	outgoingCID atomic.Uint32
+)
+
+func init() {
+	nextGID.Store(1000)
+
+	add := func(proto uint16, method uint32, h rawHandler) { rawHandlers[methodKey{proto, method}] = h }
+
+	// ---------------- MatchmakeExtension (109)
+	add(protoMatchmakeExtension, 38, mmCreateMatchmakeSessionWithParam)
+	add(protoMatchmakeExtension, 39, mmJoinMatchmakeSessionWithParam)
+	add(protoMatchmakeExtension, 1, mmSetParticipation(false)) // CloseParticipation
+	add(protoMatchmakeExtension, 2, mmSetParticipation(true))  // OpenParticipation
+	add(protoMatchmakeExtension, 4, mmBrowseMatchmakeSession)
+	add(protoMatchmakeExtension, 11, mmUpdateApplicationBuffer)
+	add(protoMatchmakeExtension, 12, mmUpdateMatchmakeSessionAttribute)
+	add(protoMatchmakeExtension, 31, mmGetSimplePlayingSession)
+	add(protoMatchmakeExtension, 34, mmUpdateProgressScore)
+	add(protoMatchmakeExtension, 41, mmFindMatchmakeSessionByGatheringIDDetail)
+
+	// ---------------- MatchMaking (21)
+	add(protoMatchMaking, 2, mmUnregisterGathering)
+	add(protoMatchMaking, 3, mmUnregisterGatherings)
+	add(protoMatchMaking, 40, mmUpdateSessionHostV1)
+	add(protoMatchMaking, 41, mmGetSessionURLs)
+	add(protoMatchMaking, 42, mmUpdateSessionHost)
+	add(protoMatchMaking, 44, mmMigrateGatheringOwnership)
+
+	// ---------------- MatchMakingExt (50)
+	add(protoMatchMakingExt, 1, mmEndParticipation)
+}
+
+// ---------------------------------------------------------------- helpers
+
+func streamIn(ep *nex.PRUDPEndPoint, b []byte) *nex.ByteStreamIn {
+	return nex.NewByteStreamIn(b, ep.LibraryVersions(), ep.ByteStreamSettings())
+}
+
+func streamOut(ep *nex.PRUDPEndPoint) *nex.ByteStreamOut {
+	return nex.NewByteStreamOut(ep.LibraryVersions(), ep.ByteStreamSettings())
+}
+
+func callerPID(packet nex.PacketInterface) uint64 {
+	if c, ok := packet.Sender().(*nex.PRUDPConnection); ok {
+		return uint64(c.PID())
+	}
+	return 0
+}
+
+// dumpParams saves the full parameters of a call we couldn't parse, so they can be studied.
+func dumpParams(what string, params []byte, err error) {
+	name := filepath.Join(cfg.DataDir, "fallo-"+what+"-"+time.Now().Format("150405")+".hex")
+	os.WriteFile(name, []byte(hex.EncodeToString(params)+"\n"), 0o644)
+	logf("ERROR", "No pude leer %s: %v (parámetros completos guardados en %s)", what, err, name)
+}
+
+func voidOK() ([]byte, uint32) { return []byte{}, 0 }
+
+func boolOK(ep *nex.PRUDPEndPoint, v bool) ([]byte, uint32) {
+	out := streamOut(ep)
+	types.NewBool(v).WriteTo(out)
+	return out.Bytes(), 0
+}
+
+func sendNotification(ep *nex.PRUDPEndPoint, event notif_types.NotificationEvent, targets []uint64) {
+	// Adapted from nex-protocols-common-go globals.SendNotificationEvent (AGPL-3.0).
+	body := streamOut(ep)
+	event.WriteTo(body)
+
+	req := nex.NewRMCRequest(ep)
+	req.ProtocolID = notifications.ProtocolID
+	req.CallID = outgoingCID.Add(1)
+	req.MethodID = notifications.MethodProcessNotificationEvent
+	req.Parameters = body.Bytes()
+	payload := req.Bytes()
+
+	for _, pid := range targets {
+		target := ep.FindConnectionByPID(pid)
+		if target == nil {
+			continue
+		}
+		pkt, err := nex.NewPRUDPPacketLite(ep.Server, target, nil)
+		if err != nil {
+			continue
+		}
+		pkt.SetType(constants.DataPacket)
+		pkt.AddFlag(constants.PacketFlagNeedsAck)
+		pkt.AddFlag(constants.PacketFlagReliable)
+		pkt.SetSourceVirtualPortStreamType(target.StreamType)
+		pkt.SetSourceVirtualPortStreamID(ep.StreamID)
+		pkt.SetDestinationVirtualPortStreamType(target.StreamType)
+		pkt.SetDestinationVirtualPortStreamID(target.StreamID)
+		pkt.SetPayload(payload)
+		ep.Server.Send(pkt)
+	}
+}
+
+func participationEvent(source uint64, sub notif_constants.ParticipationEvents, gid uint32, who uint64, msg string, count int) notif_types.NotificationEvent {
+	ev := notif_types.NewNotificationEvent()
+	ev.PIDSource = types.NewPID(source)
+	ev.Type = notif_constants.NotificationCategoryParticipationEvent.Build(sub)
+	ev.Param1 = types.NewUInt64(uint64(gid))
+	ev.Param2 = types.NewUInt64(who)
+	ev.StrParam = types.NewString(msg)
+	ev.Param3 = types.NewUInt64(uint64(count))
+	return ev
+}
+
+func simpleEvent(source uint64, cat notif_constants.NotificationCategory, p1, p2 uint64) notif_types.NotificationEvent {
+	ev := notif_types.NewNotificationEvent()
+	ev.PIDSource = types.NewPID(source)
+	ev.Type = cat.Build()
+	ev.Param1 = types.NewUInt64(p1)
+	ev.Param2 = types.NewUInt64(p2)
+	return ev
+}
+
+func notifyAllParticipants(a *arena) bool {
+	f := a.session.Flags
+	return f.HasFlag(mm_constants.GatheringFlagNotifyParticipationEventsToAllParticipants) ||
+		f.HasFlag(mm_constants.GatheringFlagNotifyParticipationEventsToAllParticipantsReproducibly)
+}
+
+func (a *arena) others(pid uint64) []uint64 {
+	out := make([]uint64, 0, len(a.participants))
+	for _, p := range a.participants {
+		if p != pid {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (a *arena) snapshot() mm_types.MatchmakeSession {
+	s := a.session.Copy().(mm_types.MatchmakeSession)
+	s.ParticipationCount = types.NewUInt32(uint32(len(a.participants)))
+	return s
+}
+
+func writeSession(ep *nex.PRUDPEndPoint, s mm_types.MatchmakeSession) ([]byte, uint32) {
+	out := streamOut(ep)
+	s.WriteTo(out)
+	return out.Bytes(), 0
+}
+
+// leaveAllArenas removes a player from every arena (disconnects, or before creating a new one).
+func leaveAllArenas(ep *nex.PRUDPEndPoint, pid uint64, reason notif_constants.ParticipationEvents) {
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	for gid, a := range arenas {
+		if slices.Contains(a.participants, pid) {
+			removeParticipantLocked(ep, gid, a, pid, reason, "")
+		}
+	}
+}
+
+// removeParticipantLocked must be called with mmMu held.
+func removeParticipantLocked(ep *nex.PRUDPEndPoint, gid uint32, a *arena, pid uint64, reason notif_constants.ParticipationEvents, msg string) {
+	a.participants = slices.DeleteFunc(a.participants, func(p uint64) bool { return p == pid })
+
+	if len(a.participants) == 0 {
+		delete(arenas, gid)
+		logf("SALA", "Sala %d cerrada (sin jugadores)", gid)
+		return
+	}
+
+	owner := uint64(a.session.OwnerPID)
+	targets := []uint64{owner}
+	if notifyAllParticipants(a) || pid == owner {
+		targets = a.participants
+	}
+	sendNotification(ep, participationEvent(pid, reason, gid, pid, msg, len(a.participants)), targets)
+
+	// The owner left: hand the arena to the next player in line.
+	if pid == owner {
+		newOwner := a.participants[0]
+		a.session.OwnerPID = types.NewPID(newOwner)
+		sendNotification(ep, simpleEvent(pid, notif_constants.NotificationCategoryOwnershipChangeEvent, uint64(gid), newOwner), a.participants)
+		logf("SALA", "Sala %d: el dueño se fue, nuevo dueño %s", gid, pidString(newOwner))
+	}
+	if uint64(a.session.HostPID) == pid {
+		a.session.HostPID = a.session.OwnerPID
+		sendNotification(ep, simpleEvent(pid, notif_constants.NotificationCategoryHostChangeEvent, uint64(gid), uint64(a.session.HostPID)), a.participants)
+	}
+	logf("SALA", "Sala %d: sale %s (quedan %d)", gid, pidString(pid), len(a.participants))
+}
+
+// ---------------------------------------------------------------- MatchmakeExtension
+
+func mmCreateMatchmakeSessionWithParam(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	param := mm_types.NewCreateMatchmakeSessionParam()
+	if err := param.ExtractFrom(streamIn(ep, params)); err != nil {
+		dumpParams("CreateMatchmakeSessionWithParam", params, err)
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	pid := callerPID(packet)
+	leaveAllArenas(ep, pid, notif_constants.ParticipationEventsEndParticipation)
+
+	s := param.SourceMatchmakeSession.Copy().(mm_types.MatchmakeSession)
+	gid := nextGID.Add(1)
+	s.ID = types.NewUInt32(gid)
+	s.OwnerPID = types.NewPID(pid)
+	s.HostPID = types.NewPID(pid)
+	s.StartedTime = types.NewDateTime(0).Now()
+	key := make([]byte, 32)
+	rand.Read(key)
+	s.SessionKey = types.NewBuffer(key)
+	s.UserPasswordEnabled = types.NewBool(len(s.UserPassword) > 0)
+	s.SystemPasswordEnabled = types.NewBool(false)
+	// Pretendo found games expect these matchmake params on created sessions.
+	if s.MatchmakeParam.Params == nil {
+		s.MatchmakeParam.Params = types.NewMap[types.String, types.Variant]()
+	}
+	sr := types.NewVariant()
+	sr.TypeID = 3
+	sr.Type = types.NewBool(true)
+	s.MatchmakeParam.Params["@SR"] = sr
+	gir := types.NewVariant()
+	gir.TypeID = 1
+	gir.Type = types.NewInt64(3)
+	s.MatchmakeParam.Params["@GIR"] = gir
+
+	a := &arena{session: s, participants: []uint64{pid}}
+	for _, extra := range param.AdditionalParticipants {
+		if uint64(extra) != pid {
+			a.participants = append(a.participants, uint64(extra))
+		}
+	}
+
+	mmMu.Lock()
+	arenas[gid] = a
+	snap := a.snapshot()
+	mmMu.Unlock()
+
+	logf("SALA", "¡Sala %d creada por %s! modo=%d máx=%d abierta=%v contraseña=%v",
+		gid, pidString(pid), s.GameMode, s.MaximumParticipants, bool(s.OpenParticipation), bool(s.UserPasswordEnabled))
+	return writeSession(ep, snap)
+}
+
+func mmJoinMatchmakeSessionWithParam(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	param := mm_types.NewJoinMatchmakeSessionParam()
+	if err := param.ExtractFrom(streamIn(ep, params)); err != nil {
+		dumpParams("JoinMatchmakeSessionWithParam", params, err)
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	pid := callerPID(packet)
+	gid := uint32(param.GID)
+
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	a, ok := arenas[gid]
+	if !ok {
+		logf("SALA", "%s intenta unirse a la sala %d, que no existe", pidString(pid), gid)
+		return nil, nex.ResultCodes.RendezVous.SessionVoid
+	}
+	alreadyIn := slices.Contains(a.participants, pid)
+	if param.JoinMatchmakeSessionBehavior == mm_constants.JoinMatchmakeSessionBehaviorImAlreadyJoined {
+		if !alreadyIn {
+			return nil, nex.ResultCodes.RendezVous.NotParticipatedGathering
+		}
+		return writeSession(ep, a.snapshot())
+	}
+	if alreadyIn {
+		return nil, nex.ResultCodes.RendezVous.AlreadyParticipatedGathering
+	}
+	if !bool(a.session.OpenParticipation) {
+		return nil, nex.ResultCodes.RendezVous.SessionClosed
+	}
+	if bool(a.session.UserPasswordEnabled) && string(param.StrUserPassword) != string(a.session.UserPassword) {
+		return nil, nex.ResultCodes.RendezVous.InvalidPassword
+	}
+	newcomers := []uint64{pid}
+	for _, extra := range param.AdditionalParticipants {
+		if !slices.Contains(a.participants, uint64(extra)) && uint64(extra) != pid {
+			newcomers = append(newcomers, uint64(extra))
+		}
+	}
+	if len(a.participants)+len(newcomers) > int(a.session.MaximumParticipants) {
+		return nil, nex.ResultCodes.RendezVous.SessionFull
+	}
+	old := slices.Clone(a.participants)
+	a.participants = append(a.participants, newcomers...)
+
+	targets := []uint64{uint64(a.session.OwnerPID)}
+	if notifyAllParticipants(a) {
+		targets = a.participants
+	}
+	for _, p := range newcomers {
+		sendNotification(ep, participationEvent(pid, notif_constants.ParticipationEventsParticipate, gid, p, string(param.JoinMessage), len(a.participants)), targets)
+		if a.session.Flags.HasFlag(mm_constants.GatheringFlagNotifyParticipationEventsToAllParticipantsReproducibly) {
+			for _, o := range old {
+				sendNotification(ep, participationEvent(pid, notif_constants.ParticipationEventsParticipate, gid, o, string(param.JoinMessage), len(a.participants)), []uint64{p})
+			}
+		}
+	}
+	logf("SALA", "%s se une a la sala %d (%d/%d)", pidString(pid), gid, len(a.participants), a.session.MaximumParticipants)
+	return writeSession(ep, a.snapshot())
+}
+
+func mmSetParticipation(open bool) rawHandler {
+	return func(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+		var gid types.UInt32
+		if err := gid.ExtractFrom(streamIn(ep, params)); err != nil {
+			return nil, nex.ResultCodes.Core.InvalidArgument
+		}
+		mmMu.Lock()
+		defer mmMu.Unlock()
+		a, ok := arenas[uint32(gid)]
+		if !ok {
+			return nil, nex.ResultCodes.RendezVous.SessionVoid
+		}
+		if uint64(a.session.OwnerPID) != callerPID(packet) {
+			return nil, nex.ResultCodes.RendezVous.PermissionDenied
+		}
+		a.session.OpenParticipation = types.NewBool(open)
+		logf("SALA", "Sala %d: participación %s", uint32(gid), map[bool]string{true: "abierta", false: "cerrada"}[open])
+		return voidOK()
+	}
+}
+
+func mmBrowseMatchmakeSession(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	in := streamIn(ep, params)
+	criteria := mm_types.NewMatchmakeSessionSearchCriteria()
+	if err := criteria.ExtractFrom(in); err != nil {
+		dumpParams("BrowseMatchmakeSession", params, err)
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	rr := types.NewResultRange()
+	if err := rr.ExtractFrom(in); err != nil {
+		rr.Length = types.NewUInt32(100)
+	}
+	pid := callerPID(packet)
+
+	mmMu.Lock()
+	// Each result is wrapped in a GatheringHolder (AnyDataHolder), as NEX expects.
+	result := types.NewList[mm_types.GatheringHolder]()
+	skipped := uint32(0)
+	for _, a := range arenas {
+		if !bool(a.session.OpenParticipation) || len(a.participants) >= int(a.session.MaximumParticipants) || slices.Contains(a.participants, pid) {
+			continue
+		}
+		if bool(criteria.ExcludeUserPasswordSet) && bool(a.session.UserPasswordEnabled) {
+			continue
+		}
+		if skipped < uint32(rr.Offset) {
+			skipped++
+			continue
+		}
+		if uint32(len(result)) >= uint32(rr.Length) {
+			break
+		}
+		snap := a.snapshot()
+		snap.SessionKey = types.NewBuffer(nil) // never leak the key or password in searches
+		snap.UserPassword = types.NewString("")
+		holder := mm_types.NewGatheringHolder()
+		holder.Object = snap.Copy().(mm_types.GatheringInterface)
+		result = append(result, holder)
+	}
+	mmMu.Unlock()
+
+	logf("SALA", "%s busca salas: %d encontradas", pidString(pid), len(result))
+	out := streamOut(ep)
+	result.WriteTo(out)
+	return out.Bytes(), 0
+}
+
+func mmFindMatchmakeSessionByGatheringIDDetail(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	var gid types.UInt32
+	if err := gid.ExtractFrom(streamIn(ep, params)); err != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	a, ok := arenas[uint32(gid)]
+	if !ok {
+		logf("SALA", "%s busca la sala %d: no existe", pidString(callerPID(packet)), uint32(gid))
+		return nil, nex.ResultCodes.RendezVous.SessionVoid
+	}
+	logf("SALA", "%s consulta la sala %d", pidString(callerPID(packet)), uint32(gid))
+	return writeSession(ep, a.snapshot())
+}
+
+func mmUpdateApplicationBuffer(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	in := streamIn(ep, params)
+	var gid types.UInt32
+	buf := types.NewBuffer(nil)
+	if gid.ExtractFrom(in) != nil || buf.ExtractFrom(in) != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	if a, ok := arenas[uint32(gid)]; ok {
+		a.session.ApplicationBuffer = buf
+		return voidOK()
+	}
+	return nil, nex.ResultCodes.RendezVous.SessionVoid
+}
+
+func mmUpdateMatchmakeSessionAttribute(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	in := streamIn(ep, params)
+	var gid types.UInt32
+	attribs := types.NewList[types.UInt32]()
+	if gid.ExtractFrom(in) != nil || attribs.ExtractFrom(in) != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	if a, ok := arenas[uint32(gid)]; ok {
+		a.session.Attributes = attribs
+		return voidOK()
+	}
+	return nil, nex.ResultCodes.RendezVous.SessionVoid
+}
+
+func mmUpdateProgressScore(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	in := streamIn(ep, params)
+	var gid types.UInt32
+	var score types.UInt8
+	if gid.ExtractFrom(in) != nil || score.ExtractFrom(in) != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	if a, ok := arenas[uint32(gid)]; ok {
+		a.session.ProgressScore = score
+	}
+	return voidOK()
+}
+
+func mmGetSimplePlayingSession(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	// Used to show what friends are playing. No friends system yet: empty list.
+	out := streamOut(ep)
+	out.WriteUInt32LE(0)
+	return out.Bytes(), 0
+}
+
+// ---------------------------------------------------------------- MatchMaking
+
+func mmUnregisterGathering(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	var gid types.UInt32
+	if err := gid.ExtractFrom(streamIn(ep, params)); err != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	return boolOK(ep, unregister(ep, uint32(gid), callerPID(packet)))
+}
+
+func mmUnregisterGatherings(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	list := types.NewList[types.UInt32]()
+	if err := list.ExtractFrom(streamIn(ep, params)); err != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	for _, gid := range list {
+		unregister(ep, uint32(gid), callerPID(packet))
+	}
+	return boolOK(ep, true)
+}
+
+func unregister(ep *nex.PRUDPEndPoint, gid uint32, pid uint64) bool {
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	a, ok := arenas[gid]
+	if !ok {
+		return gid == 0 // Smash unregisters gathering 0 after a failed create: harmless
+	}
+	if uint64(a.session.OwnerPID) != pid {
+		return false
+	}
+	sendNotification(ep, simpleEvent(pid, notif_constants.NotificationCategoryGatheringUnregistered, uint64(gid), 0), a.others(pid))
+	delete(arenas, gid)
+	logf("SALA", "Sala %d eliminada por su dueño", gid)
+	return true
+}
+
+func mmGetSessionURLs(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	var gid types.UInt32
+	if err := gid.ExtractFrom(streamIn(ep, params)); err != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	mmMu.Lock()
+	a, ok := arenas[uint32(gid)]
+	var host uint64
+	if ok {
+		host = uint64(a.session.HostPID)
+	}
+	mmMu.Unlock()
+	if !ok {
+		return nil, nex.ResultCodes.RendezVous.SessionVoid
+	}
+
+	urls := types.NewList[types.StationURL]()
+	if c := ep.FindConnectionByPID(host); c != nil {
+		for _, u := range c.StationURLs {
+			urls = append(urls, u)
+		}
+	}
+	logf("SALA", "%s pide las direcciones del anfitrión de la sala %d (%d URLs)", pidString(callerPID(packet)), uint32(gid), len(urls))
+	out := streamOut(ep)
+	urls.WriteTo(out)
+	return out.Bytes(), 0
+}
+
+func setHost(ep *nex.PRUDPEndPoint, gid uint32, pid uint64, alsoOwner bool) uint32 {
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	a, ok := arenas[gid]
+	if !ok {
+		return nex.ResultCodes.RendezVous.SessionVoid
+	}
+	if !slices.Contains(a.participants, pid) {
+		return nex.ResultCodes.RendezVous.PermissionDenied
+	}
+	a.session.HostPID = types.NewPID(pid)
+	if alsoOwner && uint64(a.session.OwnerPID) != pid {
+		a.session.OwnerPID = types.NewPID(pid)
+		sendNotification(ep, simpleEvent(pid, notif_constants.NotificationCategoryOwnershipChangeEvent, uint64(gid), pid), a.others(pid))
+	}
+	sendNotification(ep, simpleEvent(pid, notif_constants.NotificationCategoryHostChangeEvent, uint64(gid), pid), a.others(pid))
+	logf("SALA", "Sala %d: nuevo anfitrión %s", gid, pidString(pid))
+	return 0
+}
+
+func mmUpdateSessionHostV1(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	var gid types.UInt32
+	if err := gid.ExtractFrom(streamIn(ep, params)); err != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	if code := setHost(ep, uint32(gid), callerPID(packet), false); code != 0 {
+		return nil, code
+	}
+	return voidOK()
+}
+
+func mmUpdateSessionHost(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	in := streamIn(ep, params)
+	var gid types.UInt32
+	var migrateOwner types.Bool
+	if gid.ExtractFrom(in) != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	migrateOwner.ExtractFrom(in)
+	if code := setHost(ep, uint32(gid), callerPID(packet), bool(migrateOwner)); code != 0 {
+		return nil, code
+	}
+	return voidOK()
+}
+
+func mmMigrateGatheringOwnership(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	in := streamIn(ep, params)
+	var gid types.UInt32
+	candidates := types.NewList[types.PID]()
+	if gid.ExtractFrom(in) != nil || candidates.ExtractFrom(in) != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	pid := callerPID(packet)
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	a, ok := arenas[uint32(gid)]
+	if !ok {
+		return nil, nex.ResultCodes.RendezVous.SessionVoid
+	}
+	if uint64(a.session.OwnerPID) != pid {
+		return nil, nex.ResultCodes.RendezVous.PermissionDenied
+	}
+	for _, c := range candidates {
+		if slices.Contains(a.participants, uint64(c)) && uint64(c) != pid {
+			a.session.OwnerPID = c
+			sendNotification(ep, simpleEvent(pid, notif_constants.NotificationCategoryOwnershipChangeEvent, uint64(gid), uint64(c)), a.participants)
+			logf("SALA", "Sala %d: dueño cambiado a %s", uint32(gid), pidString(uint64(c)))
+			break
+		}
+	}
+	return voidOK()
+}
+
+// ---------------------------------------------------------------- MatchMakingExt
+
+func mmEndParticipation(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	in := streamIn(ep, params)
+	var gid types.UInt32
+	msg := types.NewString("")
+	if gid.ExtractFrom(in) != nil {
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	msg.ExtractFrom(in)
+	pid := callerPID(packet)
+	mmMu.Lock()
+	defer mmMu.Unlock()
+	a, ok := arenas[uint32(gid)]
+	if !ok || !slices.Contains(a.participants, pid) {
+		return boolOK(ep, false)
+	}
+	removeParticipantLocked(ep, uint32(gid), a, pid, notif_constants.ParticipationEventsEndParticipation, string(msg))
+	return boolOK(ep, true)
+}

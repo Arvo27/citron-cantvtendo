@@ -21,6 +21,9 @@ github.com/PretendoNetwork/nex-protocols-go/v2/messaging/types
 github.com/PretendoNetwork/nex-protocols-go/v2/nat-traversal
 github.com/PretendoNetwork/nex-protocols-go/v2/nintendo-notifications/constants
 github.com/PretendoNetwork/nex-protocols-go/v2/nintendo-notifications/types
+github.com/PretendoNetwork/nex-protocols-go/v2/notifications
+github.com/PretendoNetwork/nex-protocols-go/v2/notifications/constants
+github.com/PretendoNetwork/nex-protocols-go/v2/notifications/types
 github.com/PretendoNetwork/nex-protocols-go/v2/secure-connection
 github.com/PretendoNetwork/nex-protocols-go/v2/ticket-granting
 github.com/PretendoNetwork/nex-protocols-go/v2/ticket-granting/constants

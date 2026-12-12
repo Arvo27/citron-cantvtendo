@@ -1,6 +1,6 @@
 // SmashNet — servidor online alternativo para Super Smash Bros. Ultimate (Citron/Nextendo fork).
 //
-// Copyright (C) 2026 SmashNet contributors
+// # Copyright (C) 2026 SmashNet contributors
 //
 // This program is free software: you can redistribute it and/or modify it under the terms of
 // the GNU Affero General Public License as published by the Free Software Foundation, either
@@ -27,13 +27,13 @@ const (
 )
 
 type Config struct {
-	PublicIP     string // IP that clients can reach (used in NAT check replies)
-	SecondaryIP  string // optional second public IP for NAT filtering tests (type 2)
-	NEXPort      int    // WebSocket (TLS) port for NEX — must be 443 for the game
-	NEXVersion   string // NEX library version, e.g. "4.0.0"
-	DataDir      string // where accounts, certificates and logs live
-	NoNATCheck   bool
-	VerboseRMC   bool
+	PublicIP    string // IP that clients can reach (used in NAT check replies)
+	SecondaryIP string // optional second public IP for NAT filtering tests (type 2)
+	NEXPort     int    // WebSocket (TLS) port for NEX — must be 443 for the game
+	NEXVersion  string // NEX library version, e.g. "4.0.0"
+	DataDir     string // where accounts, certificates and logs live
+	NoNATCheck  bool
+	VerboseRMC  bool
 }
 
 var cfg Config

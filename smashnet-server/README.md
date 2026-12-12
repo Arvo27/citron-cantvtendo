@@ -3,9 +3,10 @@
 Servidor online alternativo para **Super Smash Bros. Ultimate** (versión 13.0.5), pensado para
 el emulador Citron de este repositorio. Sustituye a los servidores NEX de Nintendo / Nextendo.
 
-> Estado: **versión 0.5 (pruebas)**. Funcionan el login con cuenta automática, la conexión
-> segura, el registro y la prueba de NAT. Las **salas todavía no**: todo lo que el juego pida
-> y no esté implementado se apunta en el log como `[FALTA]`, para implementarlo después.
+> Estado: **versión 0.6 (pruebas)**. Smash entra al menú online. Funcionan el login con cuenta
+> automática, la conexión segura, la prueba de NAT y una **primera versión de las salas**
+> (crear, buscar, unirse, salir, cambio de dueño/anfitrión, avisos), probada con dos clientes
+> simulados. Lo que el juego pida y no esté implementado se apunta en el log como `[FALTA]`.
 
 ## Arrancarlo
 
@@ -32,7 +33,8 @@ Nextendo (servidor y NAT) y activa la redirección en el menú **NexTendo**.
 2. El juego hace login (NEX `TicketGranting`) con su PID. Si es nuevo, se crea la cuenta sola.
 3. Recibe un ticket Kerberos y entra al servidor seguro (mismo puerto, `sid=2`).
 4. Registra sus direcciones y hace la prueba de NAT.
-5. (Pendiente) Salas y emparejamiento: `MatchmakeExtension` y métodos propios de Smash.
+5. Salas en memoria (`matchmaking.go`): `MatchmakeExtension`, `MatchMaking`, `MatchMakingExt`
+   y avisos (`Notifications`). Se pierden al reiniciar el servidor.
 
 ## Parche en `vendor/` de nex-go
 
@@ -57,6 +59,7 @@ go build -mod=vendor -o smashnet-server .
 python3 tests/test_login.py
 python3 tests/test_register_nat.py
 python3 tests/test_ws_subprotocol.py
+python3 tests/test_arenas.py      # dos jugadores: crear, buscar, unirse, salir
 ```
 
 ## Licencia

@@ -17,6 +17,7 @@ import (
 	_ "github.com/PretendoNetwork/nex-protocols-go/v2" // registers DataHolder types (AuthenticationInfo…)
 	nex_globals "github.com/PretendoNetwork/nex-protocols-go/v2/globals"
 	nat_traversal "github.com/PretendoNetwork/nex-protocols-go/v2/nat-traversal"
+	notif_constants "github.com/PretendoNetwork/nex-protocols-go/v2/notifications/constants"
 	secure_connection "github.com/PretendoNetwork/nex-protocols-go/v2/secure-connection"
 	ticket_granting "github.com/PretendoNetwork/nex-protocols-go/v2/ticket-granting"
 	ticket_granting_types "github.com/PretendoNetwork/nex-protocols-go/v2/ticket-granting/types"
@@ -99,6 +100,9 @@ func startNEX(certFile, keyFile string) {
 
 	secureEndpoint.OnConnectionEnded(func(c *nex.PRUDPConnection) {
 		logf("SECURE", "Desconectado PID %s", pidString(uint64(c.PID())))
+		if c.PID() != 0 {
+			leaveAllArenas(secureEndpoint, uint64(c.PID()), notif_constants.ParticipationEventsDisconnect)
+		}
 	})
 	authEndpoint.OnError(func(err *nex.Error) { logf("AUTH", "error: %s", err.Error()) })
 	secureEndpoint.OnError(func(err *nex.Error) { logf("SECURE", "error: %s", err.Error()) })

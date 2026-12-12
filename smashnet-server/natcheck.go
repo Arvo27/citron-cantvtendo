@@ -22,9 +22,9 @@ const (
 )
 
 type natSockets struct {
-	primaryIP              net.IP
-	pPrimary, pSecondary   *net.UDPConn // primary IP, both ports
-	sPrimary, sSecondary   *net.UDPConn // secondary IP, both ports (optional)
+	primaryIP            net.IP
+	pPrimary, pSecondary *net.UDPConn // primary IP, both ports
+	sPrimary, sSecondary *net.UDPConn // secondary IP, both ports (optional)
 }
 
 func startNATCheck(publicIP, secondaryIP string) {
