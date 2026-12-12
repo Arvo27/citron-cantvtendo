@@ -93,6 +93,13 @@ func (ws *WebSocketServer) init() {
 		WebSocketLog("Conexión HTTP %s %s desde %s (Host=%q, Upgrade=%q, Protocol=%q)",
 			r.Method, r.URL.Path, r.RemoteAddr, r.Host, r.Header.Get("Upgrade"), protocols)
 
+		// [SmashNet] Plain HTTPS requests (other Nintendo services redirected to this IP)
+		// are not WebSockets: let the application answer them.
+		if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			NonWebSocketHandler(w, r)
+			return
+		}
+
 		upgrader := ws.upgrader
 		if strings.Contains(protocols, "NEX") {
 			upgrader = nexUpgrader
@@ -115,6 +122,12 @@ func (ws *WebSocketServer) init() {
 // messages to the application log.
 var WebSocketLog = func(format string, args ...any) {
 	logger.Info(fmt.Sprintf(format, args...))
+}
+
+// NonWebSocketHandler answers HTTPS requests that aren't WebSocket upgrades.
+// [SmashNet] Replace it to serve or log other services.
+var NonWebSocketHandler = func(w http.ResponseWriter, r *http.Request) {
+	http.NotFound(w, r)
 }
 
 type wsErrorWriter struct{}

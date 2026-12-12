@@ -1,6 +1,9 @@
 package main
 
 import (
+	"net/http"
+	"sync"
+
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -8,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/PretendoNetwork/nex-go/v2"
+	"github.com/PretendoNetwork/nex-go/v2/constants"
 	"github.com/PretendoNetwork/nex-go/v2/encryption"
 	"github.com/PretendoNetwork/nex-go/v2/types"
 	_ "github.com/PretendoNetwork/nex-protocols-go/v2" // registers DataHolder types (AuthenticationInfo…)
@@ -99,12 +103,19 @@ func startNEX(certFile, keyFile string) {
 	authEndpoint.OnError(func(err *nex.Error) { logf("AUTH", "error: %s", err.Error()) })
 	secureEndpoint.OnError(func(err *nex.Error) { logf("SECURE", "error: %s", err.Error()) })
 
+	// Smash sends PRUDP-Lite packets of type 8 every ~3 s on the secure connection. The type
+	// isn't publicly documented; it looks like a keepalive. Acknowledge it if asked to.
+	for _, ep := range []*nex.PRUDPEndPoint{authEndpoint, secureEndpoint} {
+		ep.RegisterCustomPacketHandler(8, handleType8)
+	}
+
 	nexServer.BindPRUDPEndPoint(authEndpoint)
 	nexServer.BindPRUDPEndPoint(secureEndpoint)
 	authEndpoint.EnableVerboseRMC(cfg.VerboseRMC)
 	secureEndpoint.EnableVerboseRMC(cfg.VerboseRMC)
 
 	nex.WebSocketLog = func(format string, args ...any) { logf("WS", format, args...) }
+	nex.NonWebSocketHandler = handleOtherHTTPS
 	logf("INFO", "NEX (WebSocket+TLS) escuchando en el puerto %d", cfg.NEXPort)
 	nexServer.ListenWebSocketSecure(cfg.NEXPort, certFile, keyFile)
 }
@@ -119,6 +130,15 @@ type methodKey struct {
 }
 
 var rawHandlers = map[methodKey]rawHandler{
+	// MatchmakeExtension method 58 (Smash-only, undocumented). Smash sends a single u32
+	// (seen: 7). Experiment: answer with an empty List, the most common shape for
+	// "get the list of X" calls. If Smash rejects it the log will show what it does next.
+	{109, 58}: func(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+		out := nex.NewByteStreamOut(ep.LibraryVersions(), ep.ByteStreamSettings())
+		out.WriteUInt32LE(0) // empty list
+		return out.Bytes(), 0
+	},
+
 	// Utility::GetIntegerSettings(integerSettingIndex u32) -> Map<u16, s32>
 	// Smash asks for index 0 right after login. We have no settings to give: empty map.
 	{110, 7}: func(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
@@ -126,6 +146,26 @@ var rawHandlers = map[methodKey]rawHandler{
 		out.WriteUInt32LE(0) // map length
 		return out.Bytes(), 0
 	},
+}
+
+var type8Logged sync.Once
+
+func handleType8(pep *nex.PRUDPEndPoint, packet nex.PRUDPPacketInterface) {
+	type8Logged.Do(func() {
+		logf("INFO", "Smash envía paquetes PRUDP tipo 8 (flags=0x%x, %d bytes de datos); se confirman si lo piden", packet.Flags(), len(packet.Payload()))
+	})
+	if packet.HasFlag(constants.PacketFlagNeedsAck) {
+		pep.AcknowledgePacket(packet)
+	}
+}
+
+// handleOtherHTTPS answers non-WebSocket HTTPS requests that reach port 443 because the
+// emulator redirects every Nintendo host here (e.g. the Nintendo Switch Online app API).
+func handleOtherHTTPS(w http.ResponseWriter, r *http.Request) {
+	logf("HTTPS", "Petición a otro servicio: %s %s%s → 404", r.Method, r.Host, r.URL.Path)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNotFound)
+	w.Write([]byte(`{"status":404,"errorMessage":"Not available on SmashNet"}`))
 }
 
 // attachCatchAll logs every RMC request and answers the ones nobody handles.
