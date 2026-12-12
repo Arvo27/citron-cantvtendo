@@ -68,7 +68,7 @@
      <item>
       <widget class="QGroupBox" name="groupBox_nextendo">
        <property name="title">
-        <string>Nextendo</string>
+        <string>Cantvtendo</string>
        </property>
        <layout class="QGridLayout" name="gridLayout_nextendo">
         <item row="0" column="0">

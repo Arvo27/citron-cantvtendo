@@ -110,16 +110,15 @@ void WriteFile() {
 
 } // Anonymous namespace
 
+// [Cantvtendo] There are no Nextendo accounts any more (that service is gone). Reporting
+// "not linked" turns off every account feature at once: friends, presence, chat, cloud saves,
+// and the online service uses the automatic per-install identity instead.
 bool IsLinked() {
-    std::lock_guard lock{g_mutex};
-    EnsureLoaded();
-    return g_pid != 0;
+    return false;
 }
 
 u64 GetPid() {
-    std::lock_guard lock{g_mutex};
-    EnsureLoaded();
-    return g_pid;
+    return 0;
 }
 
 std::string GetUsername() {

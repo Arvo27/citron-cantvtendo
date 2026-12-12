@@ -74,7 +74,28 @@ std::optional<Network::IPv4Address> GetLastIpForPort(u16 port) {
 }
 
 // No server address is baked in: unconfigured builds fall back to loopback and redirect nowhere.
-static std::string GetConfiguredIp(const std::string& setting, const char* env_var) {
+static std::string CleanIp(std::string ip) {
+    const auto junk = [](char c) { return c == ' ' || c == '\t' || c == '.' || c == '\r' || c == '\n'; };
+    while (!ip.empty() && junk(ip.back())) {
+        ip.pop_back();
+    }
+    std::size_t start = 0;
+    while (start < ip.size() && junk(ip[start])) {
+        ++start;
+    }
+    ip = ip.substr(start);
+    // [Cantvtendo] Old configs still point at the Nextendo servers, which no longer exist.
+    if (ip == "51.178.29.194") {
+        return "66.55.64.157";
+    }
+    if (ip == "164.132.111.120") {
+        return "103.89.13.105";
+    }
+    return ip;
+}
+
+static std::string GetConfiguredIp(const std::string& raw_setting, const char* env_var) {
+    const std::string setting = CleanIp(raw_setting);
     if (!setting.empty()) {
         return setting;
     }

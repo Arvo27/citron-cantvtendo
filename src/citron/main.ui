@@ -150,13 +150,8 @@
    </widget>
    <widget class="QMenu" name="menu_NexTendo">
     <property name="title">
-     <string>Nex&amp;Tendo</string>
+     <string>Cantv&amp;tendo</string>
     </property>
-    <addaction name="action_Nextendo_Open_Account"/>
-    <addaction name="action_Nextendo_Population"/>
-    <addaction name="action_Nextendo_Sign_In"/>
-    <addaction name="action_Nextendo_Sign_Out"/>
-    <addaction name="separator"/>
     <addaction name="action_Nextendo_Enable_Redirection"/>
    </widget>
    <widget class="QMenu" name="menu_Tools">
@@ -409,7 +404,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>&amp;Enable Network Redirection</string>
+    <string>&amp;Enable Cantvtendo online</string>
    </property>
   </action>
   <action name="action_Start_Room">

@@ -222,6 +222,9 @@ CinematicCarousel::CinematicCarousel(QWidget* parent) : QWidget(parent) {
     m_profile_chip = new NextendoProfileChip(this);
     connect(m_profile_chip, &NextendoProfileChip::Clicked, this, &CinematicCarousel::ProfileClicked);
     m_status_cluster = new NextendoStatusCluster(this);
+    // [Cantvtendo] No Nextendo accounts or online counts: keep both hidden.
+    m_profile_chip->hide();
+    m_status_cluster->hide();
 
     m_backdrop_btn = new QToolButton(this);
     m_backdrop_btn->setText(QStringLiteral("◐"));

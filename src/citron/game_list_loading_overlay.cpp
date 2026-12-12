@@ -18,9 +18,11 @@ GameListLoadingOverlay::GameListLoadingOverlay(QWidget* parent) : QWidget(parent
     layout->setAlignment(Qt::AlignCenter);
 
     m_logo = new SpinningLogo(this);
-    m_logo->setPixmap(QPixmap(QStringLiteral(":/citron.svg")));
-    m_logo->setFixedSize(120, 120);
-    m_logo->setSpinMode(SpinningLogo::SpinMode::Spinning);
+    // [Cantvtendo] Our logo instead of the spinning citron wheel. It is wide, so it is not
+    // rotated; the status capsule below already shows that loading is in progress.
+    m_logo->setPixmap(QPixmap(QStringLiteral(":/cantvtendo_logo.png")));
+    m_logo->setFixedSize(360, 138);
+    m_logo->setSpinMode(SpinningLogo::SpinMode::None);
     
     layout->addStretch();
     layout->addWidget(m_logo, 0, Qt::AlignCenter);
@@ -45,7 +47,7 @@ void GameListLoadingOverlay::SetStatusText(const QString& text) {
 
 void GameListLoadingOverlay::ShowLoading() {
     SetStatusText(tr("Loading Game List..."));
-    m_logo->setSpinMode(SpinningLogo::SpinMode::Spinning);
+    m_logo->setSpinMode(SpinningLogo::SpinMode::None);
     
     if (graphicsEffect()) {
         static_cast<QGraphicsOpacityEffect*>(graphicsEffect())->setOpacity(1.0);

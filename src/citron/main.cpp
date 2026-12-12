@@ -1305,9 +1305,8 @@ void GMainWindow::InitializeWidgets() {
 
     nextendo_controller = new NextendoController(*system, this, this);
     nextendo_toast = new NextendoToast(this);
-    Nextendo::OnlineCounts::Start(this);
-    Nextendo::NzpOnlineCount::Start(this);
-    Nextendo::PopulationHistory::Start(this);
+    // [Cantvtendo] The Nextendo online-count / population scrapers are not started: that
+    // service is gone and they only produced HTTP 521 errors.
 
     // Create status bar
     // Style applied in UpdateUITheme()
@@ -2048,8 +2047,9 @@ void GMainWindow::ConnectMenuEvents() {
     ui->action_Nextendo_Enable_Redirection->setChecked(Settings::values.enable_nextendo.GetValue());
 
     connect(ui->action_Nextendo_Open_Account, &QAction::triggered, this, [this] {
+        // [Cantvtendo] No Nextendo accounts: the hotkey / game-list shortcut does nothing
+        // instead of opening the dead Nextendo sign-in page.
         if (!Common::NextendoAccount::IsLinked()) {
-            nextendo_controller->SignIn();
             return;
         }
         // Pressing the hotkey again while the dialog is already open closes it instead of
@@ -2083,7 +2083,8 @@ void GMainWindow::ConnectMenuEvents() {
             [this] { NextendoPopulationDialog(this).exec(); });
     // Prototype: no .ui entry yet (still being pitched for real integration), added here
     // instead of the designer file to keep this easy to pull out later.
-    auto* action_chat_rooms = ui->menu_NexTendo->addAction(tr("Chat Rooms (Prototype)"));
+    // [Cantvtendo] Chat rooms needed a Nextendo account; the action is created but not shown.
+    auto* action_chat_rooms = new QAction(tr("Chat Rooms (Prototype)"), this);
     connect(action_chat_rooms, &QAction::triggered, this, [this] {
         if (!Common::NextendoAccount::IsLinked()) {
             QMessageBox::information(this, tr("Chat Rooms"),
@@ -8112,6 +8113,10 @@ void GMainWindow::SilentlyDownloadNextendoByaml(u64 title_id) {
 }
 
 void GMainWindow::OfferNextendoByamlDownload(u64 title_id) {
+    // [Cantvtendo] The online schedules came from the Nextendo API, which is gone.
+    if (true) {
+        return;
+    }
 #ifdef ENABLE_WEB_SERVICE
     if (!NextendoByamlDownloadEnabled() || !NextendoByamlRequired(title_id) ||
         NextendoByamlInstalled(title_id) || NextendoByamlSkipped(title_id)) {

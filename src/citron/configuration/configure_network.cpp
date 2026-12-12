@@ -38,8 +38,16 @@ void ConfigureNetwork::ApplyConfiguration() {
     Settings::values.airplane_mode = ui->airplane_mode->isChecked();
     Settings::values.network_interface = ui->network_interface->currentText().toStdString();
     Settings::values.lobby_api_url = ui->lobby_api_url->text().toStdString();
-    Settings::values.nextendo_server_ip = ui->nextendo_server_ip->text().toStdString();
-    Settings::values.nextendo_nat_ip = ui->nextendo_nat_ip->text().toStdString();
+    // [Cantvtendo] Store the IPs cleaned up: a stray space or trailing dot breaks the NAT test.
+    const auto clean_ip = [](QString ip) {
+        ip = ip.trimmed();
+        while (ip.endsWith(QLatin1Char('.'))) {
+            ip.chop(1);
+        }
+        return ip.toStdString();
+    };
+    Settings::values.nextendo_server_ip = clean_ip(ui->nextendo_server_ip->text());
+    Settings::values.nextendo_nat_ip = clean_ip(ui->nextendo_nat_ip->text());
 }
 
 void ConfigureNetwork::changeEvent(QEvent* event) {

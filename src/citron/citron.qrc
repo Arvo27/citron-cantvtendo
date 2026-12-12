@@ -19,5 +19,6 @@ SPDX-License-Identifier: GPL-2.0-or-later
         <file alias="dist/sort_descending.svg">../../dist/sort_descending.svg</file>
         <file alias="dist/controller_navigation.svg">../../dist/controller_navigation.svg</file>
         <file alias="citron.svg">../../dist/citron.svg</file>
+        <file alias="cantvtendo_logo.png">../../dist/cantvtendo_logo.png</file>
     </qresource>
 </RCC>
