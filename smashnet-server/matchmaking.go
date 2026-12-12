@@ -64,7 +64,9 @@ func init() {
 	add(protoMatchmakeExtension, 34, mmUpdateProgressScore)
 	add(protoMatchmakeExtension, 41, mmFindMatchmakeSessionByGatheringIDDetail)
 	add(protoMatchmakeExtension, 52, mmBrowseMatchmakeSessionNoHolderNoResultRange)
+	add(protoMatchmakeExtension, 51, mmFindMatchmakeSessionByParticipant)
 	add(protoMatchmakeExtension, 55, mmSSBU55)
+	add(protoMatchmakeExtension, 56, mmSSBU56)
 
 	// ---------------- MatchMaking (21)
 	add(protoMatchMaking, 2, mmUnregisterGathering)
@@ -737,11 +739,21 @@ func newArenaCodeLocked() string {
 	}
 }
 
-// SSBU-only MatchmakeExtension method 55 (undocumented). Smash calls it with the gathering ID
-// right after setting up a new arena. Its reply format is unknown, so by default it keeps
-// answering NotImplemented (which Smash tolerates). With -prueba-id it answers the arena ID
-// as a String, to test whether this is where Smash takes the code it shows.
-var answer55Mode string // "", "texto", "u32", "u64"
+// SSBU-only MatchmakeExtension methods 55 and 56 (undocumented anywhere).
+//
+// 56 is "Enter Arena ID": its parameter is a structure { String arenaID; 8 more bytes }.
+// 55 is called by the host with the new gathering ID right after creating an arena, and the
+// in-game "ID:" stays blank while it fails, so it most likely hands out the arena ID. Since
+// 56 sends the ID inside a structure, 55 answers with the same shape by default:
+// structure { String arenaID; UInt64 0 }. -prueba-id selects other shapes for experiments.
+var answer55Mode string // "" (structure), "texto", "u32", "u64", "no"
+
+func writeStructure(out *nex.ByteStreamOut, content []byte) {
+	out.WriteUInt8(0) // structure version
+	out.WriteUInt32LE(uint32(len(content)))
+	out.Grow(int64(len(content)))
+	out.WriteBytesNext(content)
+}
 
 func mmSSBU55(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
 	in := streamIn(ep, params)
@@ -757,19 +769,63 @@ func mmSSBU55(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) 
 		code = string(a.session.CodeWord)
 	}
 	mmMu.Unlock()
-	if answer55Mode == "" || a == nil {
-		logf("SALA", "Smash pide el método 55 de la sala %d (sin respuesta conocida todavía)", gid)
+	if answer55Mode == "no" || a == nil {
+		logf("SALA", "Método 55 de la sala %d: sin respuesta", gid)
 		return nil, nex.ResultCodes.Core.NotImplemented
 	}
 	out := streamOut(ep)
 	switch answer55Mode {
+	case "texto":
+		types.NewString(code).WriteTo(out)
 	case "u32":
 		out.WriteUInt32LE(gid)
 	case "u64":
 		out.WriteUInt64LE(uint64(gid))
+	case "struct-solo":
+		inner := streamOut(ep)
+		types.NewString(code).WriteTo(inner)
+		writeStructure(out, inner.Bytes())
 	default:
-		types.NewString(code).WriteTo(out)
+		inner := streamOut(ep)
+		types.NewString(code).WriteTo(inner)
+		inner.WriteUInt64LE(0)
+		writeStructure(out, inner.Bytes())
 	}
-	logf("SALA", "Método 55 de la sala %d: respondo en modo %q (ID %s, número %d)", gid, answer55Mode, code, gid)
+	logf("SALA", "Método 55 de la sala %d: le doy el ID %s (formato %q)", gid, code, answer55Mode)
+	return out.Bytes(), 0
+}
+
+// 56: find an arena by its ID. Answers a List<MatchmakeSession> like method 52.
+func mmSSBU56(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	in := streamIn(ep, params)
+	if _, err := in.ReadUInt8(); err != nil { // structure version
+		dumpParams("SSBU 109/56", params, err)
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	if _, err := in.ReadUInt32LE(); err != nil { // structure length
+		dumpParams("SSBU 109/56", params, err)
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	code := types.NewString("")
+	if err := code.ExtractFrom(in); err != nil {
+		dumpParams("SSBU 109/56", params, err)
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	criteria := mm_types.NewMatchmakeSessionSearchCriteria()
+	criteria.CodeWord = code
+	sessions := browseArenas(callerPID(packet), criteria, 0, 10)
+	result := types.NewList[mm_types.MatchmakeSession]()
+	result = append(result, sessions...)
+	out := streamOut(ep)
+	result.WriteTo(out)
+	return out.Bytes(), 0
+}
+
+// 51: FindMatchmakeSessionByParticipant ("Friends' arenas"). There is no friends service,
+// so the answer is always an empty list.
+func mmFindMatchmakeSessionByParticipant(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	out := streamOut(ep)
+	out.WriteUInt32LE(0)
+	logf("SALA", "%s busca salas de amigos: 0 (no hay lista de amigos)", pidString(callerPID(packet)))
 	return out.Bytes(), 0
 }

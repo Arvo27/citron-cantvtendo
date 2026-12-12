@@ -102,12 +102,13 @@ async def main():
             assert detail.owner == PID_B
     print("TODO OK")
 
-import traceback
-try:
-    anyio.run(main)
-except BaseException as e:
-    while isinstance(e, BaseExceptionGroup):
-        e = e.exceptions[0]
-    print("FALLO:", type(e).__name__, e)
-    traceback.print_tb(e.__traceback__, limit=-4)
-    sys.exit(1)
+if __name__ == "__main__":
+    import traceback
+    try:
+        anyio.run(main)
+    except BaseException as e:
+        while isinstance(e, BaseExceptionGroup):
+            e = e.exceptions[0]
+        print("FALLO:", type(e).__name__, e)
+        traceback.print_tb(e.__traceback__, limit=-4)
+        sys.exit(1)
