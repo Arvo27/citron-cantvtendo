@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,6 +62,7 @@ func init() {
 	add(protoMatchmakeExtension, 31, mmGetSimplePlayingSession)
 	add(protoMatchmakeExtension, 34, mmUpdateProgressScore)
 	add(protoMatchmakeExtension, 41, mmFindMatchmakeSessionByGatheringIDDetail)
+	add(protoMatchmakeExtension, 55, mmSSBU55)
 
 	// ---------------- MatchMaking (21)
 	add(protoMatchMaking, 2, mmUnregisterGathering)
@@ -265,6 +267,10 @@ func mmCreateMatchmakeSessionWithParam(ep *nex.PRUDPEndPoint, packet nex.PacketI
 	s.MatchmakeParam.Params["@GIR"] = gir
 
 	a := &arena{session: s, participants: []uint64{pid}}
+	mmMu.Lock()
+	s.CodeWord = types.NewString(newArenaCodeLocked())
+	a.session = s
+	mmMu.Unlock()
 	for _, extra := range param.AdditionalParticipants {
 		if uint64(extra) != pid {
 			a.participants = append(a.participants, uint64(extra))
@@ -293,8 +299,8 @@ func mmCreateMatchmakeSessionWithParam(ep *nex.PRUDPEndPoint, packet nex.PacketI
 		}()
 	}
 
-	logf("SALA", "¡Sala %d creada por %s! modo=%d máx=%d abierta=%v contraseña=%v",
-		gid, pidString(pid), s.GameMode, s.MaximumParticipants, bool(s.OpenParticipation), bool(s.UserPasswordEnabled))
+	logf("SALA", "¡Sala %d (ID %s) creada por %s! modo=%d máx=%d abierta=%v contraseña=%v",
+		gid, string(s.CodeWord), pidString(pid), s.GameMode, s.MaximumParticipants, bool(s.OpenParticipation), bool(s.UserPasswordEnabled))
 	return writeSession(ep, snap)
 }
 
@@ -391,12 +397,16 @@ func mmBrowseMatchmakeSession(ep *nex.PRUDPEndPoint, packet nex.PacketInterface,
 		rr.Length = types.NewUInt32(100)
 	}
 	pid := callerPID(packet)
+	code := strings.ToUpper(strings.TrimSpace(string(criteria.CodeWord)))
 
 	mmMu.Lock()
 	// Each result is wrapped in a GatheringHolder (AnyDataHolder), as NEX expects.
 	result := types.NewList[mm_types.GatheringHolder]()
 	skipped := uint32(0)
 	for _, a := range arenas {
+		if code != "" && strings.ToUpper(string(a.session.CodeWord)) != code {
+			continue
+		}
 		if !bool(a.session.OpenParticipation) || len(a.participants) >= int(a.session.MaximumParticipants) || slices.Contains(a.participants, pid) {
 			continue
 		}
@@ -419,7 +429,11 @@ func mmBrowseMatchmakeSession(ep *nex.PRUDPEndPoint, packet nex.PacketInterface,
 	}
 	mmMu.Unlock()
 
-	logf("SALA", "%s busca salas: %d encontradas", pidString(pid), len(result))
+	if code != "" {
+		logf("SALA", "%s busca la sala con ID %s: %d encontrada(s)", pidString(pid), code, len(result))
+	} else {
+		logf("SALA", "%s busca salas: %d encontradas", pidString(pid), len(result))
+	}
 	out := streamOut(ep)
 	result.WriteTo(out)
 	return out.Bytes(), 0
@@ -652,4 +666,61 @@ func mmEndParticipation(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, param
 	}
 	removeParticipantLocked(ep, uint32(gid), a, pid, notif_constants.ParticipationEventsEndParticipation, string(msg))
 	return boolOK(ep, true)
+}
+
+// ---------------------------------------------------------------- arena IDs
+
+// Arena IDs are the 5-character codes shown in the top-right corner of a Battle Arena
+// (NEX 4.0 MatchmakeSession.CodeWord). Ambiguous characters are left out.
+const arenaCodeChars = "0123456789ABCDEFGHJKLMNPQRSTUVWXY"
+
+func newArenaCodeLocked() string {
+	for {
+		b := make([]byte, 5)
+		rand.Read(b)
+		for i := range b {
+			b[i] = arenaCodeChars[int(b[i])%len(arenaCodeChars)]
+		}
+		code := string(b)
+		taken := false
+		for _, a := range arenas {
+			if string(a.session.CodeWord) == code {
+				taken = true
+				break
+			}
+		}
+		if !taken {
+			return code
+		}
+	}
+}
+
+// SSBU-only MatchmakeExtension method 55 (undocumented). Smash calls it with the gathering ID
+// right after setting up a new arena. Its reply format is unknown, so by default it keeps
+// answering NotImplemented (which Smash tolerates). With -prueba-id it answers the arena ID
+// as a String, to test whether this is where Smash takes the code it shows.
+var answer55WithCode bool
+
+func mmSSBU55(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+	in := streamIn(ep, params)
+	gid, err := in.ReadUInt32LE()
+	if err != nil {
+		dumpParams("SSBU 109/55", params, err)
+		return nil, nex.ResultCodes.Core.InvalidArgument
+	}
+	mmMu.Lock()
+	a := arenas[gid]
+	code := ""
+	if a != nil {
+		code = string(a.session.CodeWord)
+	}
+	mmMu.Unlock()
+	if !answer55WithCode || a == nil {
+		logf("SALA", "Smash pide el método 55 de la sala %d (sin respuesta conocida todavía)", gid)
+		return nil, nex.ResultCodes.Core.NotImplemented
+	}
+	logf("SALA", "Método 55 de la sala %d: respondo con el ID %s (modo -prueba-id)", gid, code)
+	out := streamOut(ep)
+	types.NewString(code).WriteTo(out)
+	return out.Bytes(), 0
 }
