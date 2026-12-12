@@ -109,6 +109,25 @@ func startNEX(certFile, keyFile string) {
 	nexServer.ListenWebSocketSecure(cfg.NEXPort, certFile, keyFile)
 }
 
+// rawHandler answers one RMC method directly with a hand-built response body. Used for
+// Smash-specific or undocumented methods that nex-protocols-go doesn't model.
+type rawHandler func(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) (body []byte, errCode uint32)
+
+type methodKey struct {
+	protocol uint16
+	method   uint32
+}
+
+var rawHandlers = map[methodKey]rawHandler{
+	// Utility::GetIntegerSettings(integerSettingIndex u32) -> Map<u16, s32>
+	// Smash asks for index 0 right after login. We have no settings to give: empty map.
+	{110, 7}: func(ep *nex.PRUDPEndPoint, packet nex.PacketInterface, params []byte) ([]byte, uint32) {
+		out := nex.NewByteStreamOut(ep.LibraryVersions(), ep.ByteStreamSettings())
+		out.WriteUInt32LE(0) // map length
+		return out.Bytes(), 0
+	},
+}
+
 // attachCatchAll logs every RMC request and answers the ones nobody handles.
 func attachCatchAll(ep *nex.PRUDPEndPoint, tag string) {
 	ep.OnData(func(packet nex.PacketInterface) {
@@ -119,6 +138,21 @@ func attachCatchAll(ep *nex.PRUDPEndPoint, tag string) {
 		name := protocolName(msg.ProtocolID)
 		if handledProtocols[msg.ProtocolID] {
 			logf(tag, "→ %s (%d) método %d  [PID %s]", name, msg.ProtocolID, msg.MethodID, senderPID(packet))
+			return
+		}
+		if h, ok := rawHandlers[methodKey{msg.ProtocolID, msg.MethodID}]; ok {
+			logf(tag, "→ %s (%d) método %d  [PID %s] (parámetros: %s)", name, msg.ProtocolID, msg.MethodID, senderPID(packet), hexPreview(msg.Parameters, 64))
+			body, code := h(ep, packet, msg.Parameters)
+			var resp *nex.RMCMessage
+			if code != 0 {
+				resp = nex.NewRMCError(ep, code)
+			} else {
+				resp = nex.NewRMCSuccess(ep, body)
+			}
+			resp.ProtocolID = msg.ProtocolID
+			resp.MethodID = msg.MethodID
+			resp.CallID = msg.CallID
+			nex_globals.Respond(packet, resp)
 			return
 		}
 		logf("FALTA", "%s pidió %s (%d) método %d — NO IMPLEMENTADO [PID %s]\n         parámetros (%d bytes): %s",
