@@ -36,8 +36,9 @@ import (
 const baasHost = "e0d67c509fb203858ebcb2fe3f88c2aa.baas.nintendo.com"
 
 var (
-	jwtKeyOnce sync.Once
-	jwtKey     *rsa.PrivateKey
+	snapshotLogOnce sync.Once
+	jwtKeyOnce      sync.Once
+	jwtKey          *rsa.PrivateKey
 )
 
 // signingKey is an in-memory RSA key for the tokens we hand out. Nobody verifies them
@@ -290,6 +291,16 @@ func handleConsoleServices(w http.ResponseWriter, r *http.Request) bool {
 			}
 			logf("CONSOLA", "BaaS: %s datos de la cuenta %s", r.Method, maskPID(fmt.Sprint(nsa)))
 			writeJSON(w, 200, baasUser(nsa, "", now))
+			return true
+
+		case path == "/1.0.0/devices/snapshot":
+			// Firmware 21+ (m-lp1.baas.nintendo.com) reports a device snapshot after login and
+			// retries non-stop until it is accepted. Undocumented: accept it with an empty object
+			// and log the request once per server run to learn its shape.
+			snapshotLogOnce.Do(func() {
+				logf("CONSOLA", "BaaS: snapshot del dispositivo (primera vez): %s", shortBody(params))
+			})
+			writeJSON(w, 200, map[string]any{})
 			return true
 
 		case strings.HasSuffix(path, "/certificates") || strings.HasSuffix(path, "/internal_certificates"):
