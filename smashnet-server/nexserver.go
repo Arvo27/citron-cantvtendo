@@ -155,14 +155,26 @@ func attachCatchAll(ep *nex.PRUDPEndPoint, tag string) {
 			nex_globals.Respond(packet, resp)
 			return
 		}
-		logf("FALTA", "%s pidió %s (%d) método %d — NO IMPLEMENTADO [PID %s]\n         parámetros (%d bytes): %s",
-			tag, name, msg.ProtocolID, msg.MethodID, senderPID(packet), len(msg.Parameters), hexPreview(msg.Parameters, 256))
-		resp := nex.NewRMCError(ep, nex.ResultCodes.Core.NotImplemented)
+		errCode, errName := defaultErrorFor(msg.ProtocolID)
+		logf("FALTA", "%s pidió %s (%d) método %d — NO IMPLEMENTADO, respondo %s [PID %s]\n         parámetros (%d bytes): %s",
+			tag, name, msg.ProtocolID, msg.MethodID, errName, senderPID(packet), len(msg.Parameters), hexPreview(msg.Parameters, 256))
+		resp := nex.NewRMCError(ep, errCode)
 		resp.ProtocolID = msg.ProtocolID
 		resp.MethodID = msg.MethodID
 		resp.CallID = msg.CallID
 		nex_globals.Respond(packet, resp)
 	})
+}
+
+// defaultErrorFor picks the error returned for unimplemented methods. For DataStore,
+// "not found" (no content for you) is something games are built to handle gracefully,
+// unlike "not implemented", which Smash treats as fatal for some content lookups.
+func defaultErrorFor(protocolID uint16) (uint32, string) {
+	switch protocolID {
+	case 115: // DataStore
+		return nex.ResultCodes.DataStore.NotFound, "DataStore::NotFound"
+	}
+	return nex.ResultCodes.Core.NotImplemented, "Core::NotImplemented"
 }
 
 // ---------------------------------------------------------------- authentication

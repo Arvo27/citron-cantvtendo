@@ -3,7 +3,7 @@
 Servidor online alternativo para **Super Smash Bros. Ultimate** (versión 13.0.5), pensado para
 el emulador Citron de este repositorio. Sustituye a los servidores NEX de Nintendo / Nextendo.
 
-> Estado: **versión 0.3 (pruebas)**. Funcionan el login con cuenta automática, la conexión
+> Estado: **versión 0.4 (pruebas)**. Funcionan el login con cuenta automática, la conexión
 > segura, el registro y la prueba de NAT. Las **salas todavía no**: todo lo que el juego pida
 > y no esté implementado se apunta en el log como `[FALTA]`, para implementarlo después.
 
