@@ -184,7 +184,12 @@ func handleType8(pep *nex.PRUDPEndPoint, packet nex.PRUDPPacketInterface) {
 // handleOtherHTTPS answers non-WebSocket HTTPS requests that reach port 443 because the
 // emulator redirects every Nintendo host here (e.g. the Nintendo Switch Online app API).
 func handleOtherHTTPS(w http.ResponseWriter, r *http.Request) {
-	logf("HTTPS", "Petición a otro servicio: %s %s%s → 404", r.Method, r.Host, r.URL.Path)
+	// Nintendo account services a real console needs before it can play (consoleauth.go).
+	if handleConsoleServices(w, r) {
+		return
+	}
+	params, _ := requestParams(r)
+	logf("HTTPS", "Petición a otro servicio: %s %s%s → 404  %s", r.Method, r.Host, r.URL.Path, shortBody(params))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusNotFound)
 	w.Write([]byte(`{"status":404,"errorMessage":"Not available on SmashNet"}`))
