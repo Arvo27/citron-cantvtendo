@@ -47,7 +47,8 @@ var (
 )
 
 func init() {
-	nextGID.Store(1000)
+	// Gathering IDs start high, like Nintendo's (small IDs might be why Smash shows no arena ID).
+	nextGID.Store(300000000)
 
 	add := func(proto uint16, method uint32, h rawHandler) { rawHandlers[methodKey{proto, method}] = h }
 

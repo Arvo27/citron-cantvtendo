@@ -67,6 +67,16 @@ func main() {
 	logf("INFO", "IP pública: %s   puerto NEX: %d   versión NEX: %s", cfg.PublicIP, cfg.NEXPort, cfg.NEXVersion)
 	logf("INFO", "Servidor de juego: g%08x-lp1.s.n.srv.nintendo.net", SmashGameServerID)
 
+	// Only one server can use the game's port at a time: fail with a clear message instead
+	// of a crash when another copy (or another program) already has it.
+	if l, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.NEXPort)); err != nil {
+		logf("ERROR", "El puerto %d ya está en uso. ¿Hay otro servidor SmashNet abierto? Ciérralo y vuelve a intentarlo.", cfg.NEXPort)
+		logf("ERROR", "(detalle: %v)", err)
+		os.Exit(1)
+	} else {
+		l.Close()
+	}
+
 	if err := loadAccounts(cfg.DataDir); err != nil {
 		logf("ERROR", "No se pudieron cargar las cuentas: %v", err)
 		os.Exit(1)

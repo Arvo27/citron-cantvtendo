@@ -22,48 +22,84 @@ const (
 )
 
 type natSockets struct {
-	primaryIP            net.IP
-	pPrimary, pSecondary *net.UDPConn // primary IP, both ports
-	sPrimary, sSecondary *net.UDPConn // secondary IP, both ports (optional)
+	primaryIP net.IP
+}
+
+// natEndpoint is one listening socket plus the sockets it may answer from.
+type natEndpoint struct {
+	conn      *net.UDPConn
+	localIP   net.IP       // address written into replies (the one the client sent to)
+	otherPort *net.UDPConn // same IP, other port (types 3, 102)
+	otherIP   *net.UDPConn // other IP, other port (type 2); nil without a secondary IP
+}
+
+func listenNAT(ip net.IP, port int) (*net.UDPConn, error) {
+	return net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: port})
 }
 
 func startNATCheck(publicIP, secondaryIP string) {
 	ns := &natSockets{primaryIP: net.ParseIP(publicIP).To4()}
-	var err error
 
-	// The primary sockets listen on all interfaces so it also works behind a VPS's 1:1 NAT.
-	if ns.pPrimary, err = net.ListenUDP("udp4", &net.UDPAddr{Port: natPrimaryPort}); err != nil {
+	if secondaryIP != "" {
+		// Two IPs (the real setup, e.g. on a VPS): every socket is bound to its own address so
+		// each reply leaves from exactly the IP the game sent to. Smash sends type 103 to the
+		// second server (nncs2) and rejects an answer that comes back from the first IP.
+		pip, sip := ns.primaryIP, net.ParseIP(secondaryIP).To4()
+		var socks [4]*net.UDPConn
+		addrs := []struct {
+			ip   net.IP
+			port int
+		}{{pip, natPrimaryPort}, {pip, natSecondaryPort}, {sip, natPrimaryPort}, {sip, natSecondaryPort}}
+		ok := true
+		for i, a := range addrs {
+			c, err := listenNAT(a.ip, a.port)
+			if err != nil {
+				logf("ERROR", "Prueba de NAT: no se pudo abrir %s:%d: %v", a.ip, a.port, err)
+				logf("ERROR", "¿Está la IP %s configurada en este servidor? (ver la guía del VPS)", a.ip)
+				ok = false
+				break
+			}
+			socks[i] = c
+		}
+		if ok {
+			eps := []natEndpoint{
+				{socks[0], pip, socks[1], socks[3]},
+				{socks[1], pip, socks[0], socks[2]},
+				{socks[2], sip, socks[3], socks[1]},
+				{socks[3], sip, socks[2], socks[0]},
+			}
+			for _, ep := range eps {
+				go ns.serve(ep)
+			}
+			logf("INFO", "Prueba de NAT en UDP %d y %d en %s y %s", natPrimaryPort, natSecondaryPort, pip, sip)
+			return
+		}
+		for _, c := range socks {
+			if c != nil {
+				c.Close()
+			}
+		}
+		logf("AVISO", "Sigo con la prueba de NAT en todas las direcciones (puede fallar con dos IPs)")
+	}
+
+	// One IP (local tests): listen on all interfaces; replies use the system's choice of address.
+	p1, err := listenNAT(nil, natPrimaryPort)
+	if err != nil {
 		logf("ERROR", "Prueba de NAT: no se pudo abrir UDP %d: %v", natPrimaryPort, err)
 		return
 	}
-	if ns.pSecondary, err = net.ListenUDP("udp4", &net.UDPAddr{Port: natSecondaryPort}); err != nil {
+	p2, err := listenNAT(nil, natSecondaryPort)
+	if err != nil {
 		logf("ERROR", "Prueba de NAT: no se pudo abrir UDP %d: %v", natSecondaryPort, err)
 		return
 	}
-
-	if secondaryIP != "" {
-		sip := net.ParseIP(secondaryIP).To4()
-		// With a second IP, bind explicitly so replies leave from the right address.
-		if a, err := net.ListenUDP("udp4", &net.UDPAddr{IP: sip, Port: natPrimaryPort + 1000}); err == nil {
-			ns.sPrimary = a
-		} else {
-			logf("ERROR", "Prueba de NAT: la IP secundaria %s no está disponible en este servidor: %v", secondaryIP, err)
-		}
-		if b, err := net.ListenUDP("udp4", &net.UDPAddr{IP: sip, Port: natSecondaryPort + 1000}); err == nil {
-			ns.sSecondary = b
-		}
-	}
-
-	go ns.serve(ns.pPrimary, ns.pSecondary)
-	go ns.serve(ns.pSecondary, ns.pPrimary)
-	if ns.sPrimary != nil {
-		logf("INFO", "Prueba de NAT en UDP %d y %d (con IP secundaria %s)", natPrimaryPort, natSecondaryPort, secondaryIP)
-	} else {
-		logf("INFO", "Prueba de NAT en UDP %d y %d (sin IP secundaria)", natPrimaryPort, natSecondaryPort)
-	}
+	go ns.serve(natEndpoint{p1, ns.primaryIP, p2, nil})
+	go ns.serve(natEndpoint{p2, ns.primaryIP, p1, nil})
+	logf("INFO", "Prueba de NAT en UDP %d y %d (sin IP secundaria)", natPrimaryPort, natSecondaryPort)
 }
 
-func (ns *natSockets) serve(conn, otherPort *net.UDPConn) {
+func (ns *natSockets) serve(ep natEndpoint) {
+	conn := ep.conn
 	buf := make([]byte, 64)
 	for {
 		n, addr, err := conn.ReadFromUDP(buf)
@@ -84,27 +120,29 @@ func (ns *natSockets) serve(conn, otherPort *net.UDPConn) {
 		binary.BigEndian.PutUint32(reply[0:4], msgType)
 		binary.BigEndian.PutUint32(reply[4:8], uint32(addr.Port))
 		copy(reply[8:12], ip4)
-		copy(reply[12:16], ns.primaryIP)
+		if ep.localIP != nil {
+			copy(reply[12:16], ep.localIP)
+		}
 
 		var out *net.UDPConn
 		switch msgType {
 		case 1, 4, 5, 101, 103:
 			out = conn
 		case 3, 102:
-			out = otherPort
+			out = ep.otherPort
 		case 2:
-			out = ns.sPrimary // nil without a secondary IP → no reply
+			out = ep.otherIP // nil without a secondary IP → no reply
 		default:
 			logf("NAT", "Tipo de mensaje desconocido %d desde %s", msgType, maskIP(ip4))
 			continue
 		}
-		local := conn.LocalAddr().(*net.UDPAddr).Port
+		local := conn.LocalAddr().(*net.UDPAddr)
 		if out == nil {
-			logf("NAT", "Tipo %d recibido en el puerto %d desde %s: sin respuesta (necesita IP secundaria)", msgType, local, maskIP(ip4))
+			logf("NAT", "Tipo %d recibido en el puerto %d desde %s: sin respuesta (necesita IP secundaria)", msgType, local.Port, maskIP(ip4))
 			continue
 		}
 		out.WriteToUDP(reply, addr)
-		logf("NAT", "Tipo %d recibido en el puerto %d desde %s → respondido desde el puerto %d", msgType, local, maskIP(ip4), out.LocalAddr().(*net.UDPAddr).Port)
+		logf("NAT", "Tipo %d recibido en %s desde %s → respondido desde %s", msgType, local, maskIP(ip4), out.LocalAddr())
 	}
 }
 
